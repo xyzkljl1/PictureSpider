@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -27,6 +28,7 @@ namespace PictureSpider
         private HttpClient httpClient;
         private List<Task> downloading = new List<Task>();
         private SemaphoreSlim downloadLock;
+        private readonly Stopwatch lastPreflightRequest = new();
 
         public GoogleDriveDownloadQueue(string proxy, string apiKey, int threads = 1)
         {
@@ -156,36 +158,46 @@ namespace PictureSpider
             return files;
         }
 
+        private async Task<T> RunPreflightRequest<T>(Func<Task<T>> startRequest)
+        {
+            var remaining = TimeSpan.FromSeconds(Random.Shared.Next(150, 211)) - lastPreflightRequest.Elapsed;
+            if (lastPreflightRequest.IsRunning && remaining > TimeSpan.Zero)
+                await Task.Delay((int)Math.Ceiling(remaining.TotalMilliseconds)).ConfigureAwait(false);
+            var request = startRequest();
+            lastPreflightRequest.Restart();
+            return await request.ConfigureAwait(false);
+        }
+
         public async Task<(bool success, bool imagesOnly, EntityTagHeaderValue etag)> CheckImageZipAsync(string url)
         {
             string error;
             try
             {
                 var (fileId, resourceKey) = ParseLink(url);
-                var file = await RequestMetadataAsync(
-                    $"/{Uri.EscapeDataString(fileId)}?fields=id,name,size&supportsAllDrives=true", fileId, resourceKey);
+                var file = await RunPreflightRequest(() => RequestMetadataAsync(
+                    $"/{Uri.EscapeDataString(fileId)}?fields=id,name,size&supportsAllDrives=true", fileId, resourceKey));
                 var length = file.Value<long?>("size");
                 if (file.Value<string>("id") != fileId || !String.Equals(Path.GetExtension(file.Value<string>("name")), ".zip", StringComparison.OrdinalIgnoreCase)
                     || length is null || length <= 0)
                     throw new InvalidDataException("Unsupported image ZIP metadata or archive size.");
                 EntityTagHeaderValue etag = null;
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-                var entries = await Pawchive.HttpArchiveEntriesReader.ReadEntries(length.Value, async (from, to, token) =>
+                var entries = await Pawchive.HttpArchiveEntriesReader.ReadEntries(length.Value, (from, to, _) => RunPreflightRequest(async () =>
                 {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
                     using var request = new HttpRequestMessage(HttpMethod.Get,
                         $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(fileId)}?alt=media&supportsAllDrives=true");
                     if (etag is not null)
                         request.Headers.IfRange = new RangeConditionHeaderValue(etag);
                     if (!String.IsNullOrWhiteSpace(resourceKey))
                         request.Headers.Add("X-Goog-Drive-Resource-Keys", $"{fileId}/{resourceKey}");
-                    return await Pawchive.HttpArchiveEntriesReader.ReadRange(httpClient, request, from, to, length.Value, token, response =>
+                    return await Pawchive.HttpArchiveEntriesReader.ReadRange(httpClient, request, from, to, length.Value, timeout.Token, response =>
                     {
                         if (etag is not null && !etag.Equals(response.Headers.ETag))
                             throw new IOException("Google Drive ZIP changed during inspection.");
                         if (response.Headers.ETag is { IsWeak: false } tag)
                             etag = tag;
                     });
-                }, timeout.Token);
+                }));
                 var files = entries.Where(x => !x.IsDirectory).ToList();
                 if (files.Count == 0 || entries.Any(x => x.IsEncrypted)
                     || files.Any(x => !Path.GetExtension(x.FullName).IsImage()))
@@ -204,6 +216,7 @@ namespace PictureSpider
             catch (ArgumentException e) { error = e.Message; }
             catch (NotSupportedException e) { error = e.Message; }
             catch (OperationCanceledException e) { error = e.Message; }
+            catch (ObjectDisposedException e) when (e.ObjectName == typeof(HttpClient).FullName) { error = e.Message; }
             catch (OverflowException e) { error = e.Message; }
             Console.Error.WriteLine($"[GoogleDrive] Image ZIP rejected {url}: {error}");
             return (false, false, null);
