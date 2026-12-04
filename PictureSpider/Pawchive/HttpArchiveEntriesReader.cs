@@ -64,8 +64,6 @@ namespace PictureSpider.Pawchive
         private const int HeaderNameLengthOffset = 28;
         private const int HeaderExtraLengthOffset = 30;
         private const int HeaderCommentLengthOffset = 32;
-        private const byte PrintableAsciiStart = 0x20;
-        private const byte PrintableAsciiEnd = 0x7e;
         private readonly HttpClient httpClient;
         private readonly string allowedHost;
 
@@ -210,7 +208,7 @@ namespace PictureSpider.Pawchive
                 {
                     try
                     {
-                        entries = await ReadEntries(length, ReadMegaRange, token, ArchiveExtractor.LegacyArchiveEncoding);
+                        entries = await ReadEntries(length, ReadMegaRange, token);
                     }
                     catch (NotSupportedException) // ZIP64 的目录由 SharpCompress 读取。
                     {
@@ -272,8 +270,7 @@ namespace PictureSpider.Pawchive
         }
 
         internal static async Task<List<RemoteArchiveEntry>> ReadEntries(long contentLength,
-            Func<long, long, CancellationToken, Task<byte[]>> readRange, CancellationToken cancellationToken = default,
-            Encoding legacyEncoding = null)
+            Func<long, long, CancellationToken, Task<byte[]>> readRange, CancellationToken cancellationToken = default)
         {
             if (contentLength <= EocdFixedLength)
                 throw new InvalidDataException("Remote ZIP is too small.");
@@ -314,7 +311,7 @@ namespace PictureSpider.Pawchive
                 else
                     centralDirectory = await readRange(centralDirectoryOffset, centralDirectoryEnd - 1, cancellationToken);
             }
-            return ParseCentralDirectory(centralDirectory, entryCount, legacyEncoding);
+            return ParseCentralDirectory(centralDirectory, entryCount);
         }
 
         internal static async Task<byte[]> ReadRange(HttpClient client, HttpRequestMessage request,
@@ -371,7 +368,7 @@ namespace PictureSpider.Pawchive
             return -1;
         }
 
-        private static List<RemoteArchiveEntry> ParseCentralDirectory(byte[] data, int entryCount, Encoding legacyEncoding)
+        private static List<RemoteArchiveEntry> ParseCentralDirectory(byte[] data, int entryCount)
         {
             var result = new List<RemoteArchiveEntry>();
             var offset = 0;
@@ -392,17 +389,8 @@ namespace PictureSpider.Pawchive
                 var totalEntryLength = checked(CentralDirectoryHeaderLength + nameLength + extraLength + commentLength);
                 EnsureAvailable(data, offset, totalEntryLength);
                 var nameBytes = data.AsSpan(offset + CentralDirectoryHeaderLength, nameLength);
-                string name;
-                if ((flags & Utf8FileNameFlag) != 0)
-                    name = utf8.GetString(nameBytes);
-                else if (legacyEncoding != null)
-                    name = legacyEncoding.GetString(nameBytes);
-                else
-                {
-                    if (nameBytes.IndexOfAnyExceptInRange(PrintableAsciiStart, PrintableAsciiEnd) >= 0)
-                        throw new InvalidDataException("Non-ASCII legacy ZIP names are not supported for key files.");
-                    name = Encoding.ASCII.GetString(nameBytes);
-                }
+                var encoding = (flags & Utf8FileNameFlag) != 0 ? utf8 : ArchiveExtractor.LegacyArchiveEncoding;
+                var name = encoding.GetString(nameBytes);
                 result.Add(new RemoteArchiveEntry
                 {
                     FullName = name,
