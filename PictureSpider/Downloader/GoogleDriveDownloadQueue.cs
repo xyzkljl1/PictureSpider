@@ -181,7 +181,7 @@ namespace PictureSpider
                     || length is null || length <= 0)
                     throw new InvalidDataException("Unsupported image ZIP metadata or archive size.");
                 EntityTagHeaderValue etag = null;
-                var entries = await Pawchive.HttpArchiveEntriesReader.ReadEntries(length.Value, (from, to, _) => RunPreflightRequest(async () =>
+                var entries = await Task.Run(() => Pawchive.HttpArchiveEntriesReader.ReadArchiveEntries(length.Value, ".zip", (from, to, _) => RunPreflightRequest(async () =>
                 {
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
                     using var request = new HttpRequestMessage(HttpMethod.Get,
@@ -197,7 +197,7 @@ namespace PictureSpider
                         if (response.Headers.ETag is { IsWeak: false } tag)
                             etag = tag;
                     });
-                }));
+                })));
                 var files = entries.Where(x => !x.IsDirectory).ToList();
                 if (files.Count == 0 || entries.Any(x => x.IsEncrypted)
                     || files.Any(x => !Path.GetExtension(x.FullName).IsImage()))
@@ -215,6 +215,7 @@ namespace PictureSpider
             catch (JsonException e) { error = e.Message; }
             catch (ArgumentException e) { error = e.Message; }
             catch (NotSupportedException e) { error = e.Message; }
+            catch (SharpCompress.Common.SharpCompressException e) { error = e.Message; }
             catch (OperationCanceledException e) { error = e.Message; }
             catch (ObjectDisposedException e) when (e.ObjectName == typeof(HttpClient).FullName) { error = e.Message; }
             catch (OverflowException e) { error = e.Message; }

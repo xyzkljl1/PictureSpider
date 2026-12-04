@@ -41,29 +41,14 @@ namespace PictureSpider.Pawchive
         // 限制只用于解析 key.zip 的目录元数据，避免异常目录消耗过多内存。
         private const int MaxCentralDirectoryLength = 256 * 1024;
         private const int MaxEntryCount = 4096;
-        // ZIP 结构签名按小端序读取，分别对应 PK\x05\x06 和 PK\x01\x02。
         private const uint EocdSignature = 0x06054b50;
         private const uint CentralDirectoryHeaderSignature = 0x02014b50;
-        private const int CentralDirectoryHeaderLength = 46;
-        // ZIP general purpose bit flag 的第 11 位表示文件名使用 UTF-8。
-        private const ushort Utf8FileNameFlag = 1 << 11;
-
-        // 以下偏移量来自 ZIP EOCD 固定字段布局。
-        private const int EocdDiskNumberOffset = 4;
-        private const int EocdCentralDirectoryDiskOffset = 6;
-        private const int EocdEntryCountOnDiskOffset = 8;
         private const int EocdEntryCountOffset = 10;
         private const int EocdCentralDirectoryLengthOffset = 12;
         private const int EocdCentralDirectoryPositionOffset = 16;
         private const int EocdCommentLengthOffset = 20;
-
-        // 以下偏移量来自 ZIP central directory file header 固定字段布局。
         private const int HeaderFlagsOffset = 8;
-        private const int HeaderCompressedLengthOffset = 20;
-        private const int HeaderLengthOffset = 24;
-        private const int HeaderNameLengthOffset = 28;
-        private const int HeaderExtraLengthOffset = 30;
-        private const int HeaderCommentLengthOffset = 32;
+
         private readonly HttpClient httpClient;
         private readonly string allowedHost;
 
@@ -141,8 +126,6 @@ namespace PictureSpider.Pawchive
                 return await ReadRange(httpClient, request, from, to, contentLength, token,
                     response => ValidateUri(response.RequestMessage.RequestUri));
             }
-            if (extension == ".zip")
-                return await ReadEntries(contentLength, ReadRemoteRange, cancellationToken);
             // SharpCompress 列目录使用同步的可定位流，放到线程池避免阻塞调用线程。
             return await Task.Run(() => ReadArchiveEntries(contentLength, extension, ReadRemoteRange, cancellationToken), cancellationToken);
         }
@@ -203,20 +186,7 @@ namespace PictureSpider.Pawchive
                     return bytes;
                 }
 
-                List<RemoteArchiveEntry> entries;
-                if (extension == ".zip")
-                {
-                    try
-                    {
-                        entries = await ReadEntries(length, ReadMegaRange, token);
-                    }
-                    catch (NotSupportedException) // ZIP64 的目录由 SharpCompress 读取。
-                    {
-                        entries = await Task.Run(() => ReadArchiveEntries(length, extension, ReadMegaRange, token), token);
-                    }
-                }
-                else
-                    entries = await Task.Run(() => ReadArchiveEntries(length, extension, ReadMegaRange, token), token);
+                var entries = await Task.Run(() => ReadArchiveEntries(length, extension, ReadMegaRange, token), token);
                 return (true, PostDownloadPolicy.IsImageOnlyArchive(entries));
             }
             catch (Exception e) when (e is IOException or InvalidDataException or HttpRequestException or OperationCanceledException
@@ -232,6 +202,37 @@ namespace PictureSpider.Pawchive
             Func<long, long, CancellationToken, Task<byte[]>> readRange, CancellationToken cancellationToken = default)
         {
             using var stream = new HttpRangeStream(contentLength, readRange, cancellationToken);
+            int? expectedEntries = null;
+            long directoryEnd = 0;
+            long lastEntryEnd = 0;
+            if (extension == ".zip")
+            {
+                if (contentLength <= EocdFixedLength)
+                    throw new InvalidDataException("Remote ZIP is too small.");
+                var tail = stream.CacheTail((int)Math.Min(MaxEocdLength, contentLength - 1));
+                var offset = FindEocd(tail);
+                if (offset < 0)
+                    throw new InvalidDataException("ZIP end of central directory was not found.");
+                // 包注释不参与预检，避免库将注释里的字节误作目录标记或文件名文本。
+                tail.AsSpan(offset + EocdFixedLength).Clear();
+                var count = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(offset + EocdEntryCountOffset));
+                var size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(offset + EocdCentralDirectoryLengthOffset));
+                var start = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(offset + EocdCentralDirectoryPositionOffset));
+                // 普通 ZIP 的目录可能跨过包尾缓存边界，一次补齐缺少的部分。ZIP64 由库定位。
+                if (count != ushort.MaxValue && size != uint.MaxValue && start != uint.MaxValue)
+                {
+                    if (count > MaxEntryCount || size > MaxCentralDirectoryLength)
+                        throw new InvalidDataException("Remote ZIP directory exceeds the configured metadata limits.");
+                    expectedEntries = count;
+                    directoryEnd = (long)start + size;
+                    lastEntryEnd = start;
+                    long tailStart = contentLength - tail.Length;
+                    if (directoryEnd > tailStart + offset)
+                        throw new InvalidDataException("Remote ZIP directory points outside the archive.");
+                    if (size > 0 && start < tailStart)
+                        stream.CacheRange(start, (int)(Math.Min(directoryEnd, tailStart) - start));
+                }
+            }
             var options = new ReaderOptions
             {
                 ArchiveEncoding = new ArchiveEncoding
@@ -240,6 +241,8 @@ namespace PictureSpider.Pawchive
                         EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)
                 }
             };
+            if (extension == ".zip")
+                options.ArchiveEncoding.UTF8 = new UTF8Encoding(false, true);
             using IArchive archive = extension switch
             {
                 ".zip" => ZipArchive.OpenArchive(stream, options),
@@ -248,70 +251,50 @@ namespace PictureSpider.Pawchive
                 _ => throw new NotSupportedException("Unsupported remote archive format.")
             };
             var result = new List<RemoteArchiveEntry>();
-            foreach (var entry in archive.Entries)
+            Span<byte> header = stackalloc byte[HeaderFlagsOffset + sizeof(ushort)];
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (result.Count >= MaxEntryCount)
-                    throw new InvalidDataException("Remote archive contains too many entries.");
-                if (!entry.IsComplete || entry.IsSplitAfter || !String.IsNullOrEmpty(entry.LinkTarget))
-                    throw new InvalidDataException("Split or linked archive entries are not supported.");
-                result.Add(new RemoteArchiveEntry
+                foreach (var entry in archive.Entries)
                 {
-                    FullName = entry.Key,
-                    CompressedLength = entry.CompressedSize,
-                    Length = entry.Size,
-                    IsDirectory = entry.IsDirectory,
-                    IsEncrypted = entry.IsEncrypted
-                });
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (result.Count >= MaxEntryCount)
+                        throw new InvalidDataException("Remote archive contains too many entries.");
+                    if (!entry.IsComplete || entry.IsSplitAfter || !String.IsNullOrEmpty(entry.LinkTarget))
+                        throw new InvalidDataException("Split or linked archive entries are not supported.");
+                    if (expectedEntries.HasValue && stream.Position > directoryEnd)
+                        throw new InvalidDataException("Invalid ZIP central directory entry.");
+                    bool encrypted = entry.IsEncrypted;
+                    if (expectedEntries.HasValue)
+                    {
+                        // SharpCompress 只认常规加密位；普通 ZIP 仍按原规则排除仅标记强加密的条目。
+                        long entryEnd = stream.Position;
+                        stream.Position = lastEntryEnd;
+                        stream.ReadExactly(header);
+                        if (BinaryPrimitives.ReadUInt32LittleEndian(header) != CentralDirectoryHeaderSignature)
+                            throw new InvalidDataException("Invalid ZIP central directory entry.");
+                        encrypted |= (header[HeaderFlagsOffset] & 0x41) != 0;
+                        stream.Position = entryEnd;
+                        lastEntryEnd = entryEnd;
+                    }
+                    result.Add(new RemoteArchiveEntry
+                    {
+                        FullName = entry.Key,
+                        CompressedLength = entry.CompressedSize,
+                        Length = entry.Size,
+                        IsDirectory = entry.IsDirectory || (extension == ".zip" && entry.Key?.EndsWith('\\') == true),
+                        IsEncrypted = encrypted
+                    });
+                }
             }
+            catch (IndexOutOfRangeException e) when (extension == ".zip")
+            {
+                throw new InvalidDataException("Invalid ZIP central directory entry.", e);
+            }
+            if (expectedEntries.HasValue && (expectedEntries.Value != result.Count || lastEntryEnd != directoryEnd))
+                throw new InvalidDataException("Unexpected data after the ZIP central directory.");
             if (result.Count > 0 && archive is IRarArchive rar && rar.IsMultipartVolume())
                 throw new InvalidDataException("Multi-volume RAR archives are not supported.");
             return result;
-        }
-
-        internal static async Task<List<RemoteArchiveEntry>> ReadEntries(long contentLength,
-            Func<long, long, CancellationToken, Task<byte[]>> readRange, CancellationToken cancellationToken = default)
-        {
-            if (contentLength <= EocdFixedLength)
-                throw new InvalidDataException("Remote ZIP is too small.");
-            // 至少保留一个字节不读取，禁止在服务端文件很小时退化为完整下载。
-            var tailLength = (int)Math.Min(MaxEocdLength, contentLength - 1);
-            var tailStart = contentLength - tailLength;
-            var tail = await readRange(tailStart, contentLength - 1, cancellationToken);
-            var eocdOffset = FindEocd(tail);
-            if (eocdOffset < 0)
-                throw new InvalidDataException("ZIP end of central directory was not found.");
-
-            var diskNumber = ReadUInt16(tail, eocdOffset + EocdDiskNumberOffset);
-            var centralDirectoryDisk = ReadUInt16(tail, eocdOffset + EocdCentralDirectoryDiskOffset);
-            var entryCountOnDisk = ReadUInt16(tail, eocdOffset + EocdEntryCountOnDiskOffset);
-            var entryCount = ReadUInt16(tail, eocdOffset + EocdEntryCountOffset);
-            var centralDirectoryLength = ReadUInt32(tail, eocdOffset + EocdCentralDirectoryLengthOffset);
-            var centralDirectoryOffset = ReadUInt32(tail, eocdOffset + EocdCentralDirectoryPositionOffset);
-            if (diskNumber != 0 || centralDirectoryDisk != 0 || entryCountOnDisk != entryCount)
-                throw new NotSupportedException("Multi-volume ZIP files are not supported.");
-            if (entryCount == UInt16.MaxValue || centralDirectoryLength == UInt32.MaxValue || centralDirectoryOffset == UInt32.MaxValue)
-                throw new NotSupportedException("ZIP64 key files are not supported.");
-            if (entryCount > MaxEntryCount || centralDirectoryLength > MaxCentralDirectoryLength)
-                throw new InvalidDataException("Remote ZIP directory exceeds the configured metadata limits.");
-            var centralDirectoryEnd = checked((long)centralDirectoryOffset + centralDirectoryLength);
-            if (centralDirectoryEnd > contentLength || centralDirectoryEnd > tailStart + eocdOffset)
-                throw new InvalidDataException("Remote ZIP directory points outside the archive.");
-
-            byte[] centralDirectory;
-            if (centralDirectoryOffset >= tailStart && centralDirectoryEnd <= tailStart + tail.Length)
-            {
-                centralDirectory = new byte[centralDirectoryLength];
-                Array.Copy(tail, centralDirectoryOffset - tailStart, centralDirectory, 0, centralDirectoryLength);
-            }
-            else
-            {
-                if (centralDirectoryLength == 0)
-                    centralDirectory = Array.Empty<byte>();
-                else
-                    centralDirectory = await readRange(centralDirectoryOffset, centralDirectoryEnd - 1, cancellationToken);
-            }
-            return ParseCentralDirectory(centralDirectory, entryCount);
         }
 
         internal static async Task<byte[]> ReadRange(HttpClient client, HttpRequestMessage request,
@@ -359,69 +342,13 @@ namespace PictureSpider.Pawchive
         private static int FindEocd(byte[] data)
         {
             for (var offset = data.Length - EocdFixedLength; offset >= 0; --offset)
-                if (ReadUInt32(data, offset) == EocdSignature)
+                if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)) == EocdSignature)
                 {
-                    var commentLength = ReadUInt16(data, offset + EocdCommentLengthOffset);
+                    var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + EocdCommentLengthOffset));
                     if (offset + EocdFixedLength + commentLength == data.Length)
                         return offset;
                 }
             return -1;
-        }
-
-        private static List<RemoteArchiveEntry> ParseCentralDirectory(byte[] data, int entryCount)
-        {
-            var result = new List<RemoteArchiveEntry>();
-            var offset = 0;
-            var utf8 = new UTF8Encoding(false, true);
-            for (var i = 0; i < entryCount; ++i)
-            {
-                EnsureAvailable(data, offset, CentralDirectoryHeaderLength);
-                if (ReadUInt32(data, offset) != CentralDirectoryHeaderSignature)
-                    throw new InvalidDataException("Invalid ZIP central directory entry.");
-                var flags = ReadUInt16(data, offset + HeaderFlagsOffset);
-                var compressedLength = ReadUInt32(data, offset + HeaderCompressedLengthOffset);
-                var length = ReadUInt32(data, offset + HeaderLengthOffset);
-                var nameLength = ReadUInt16(data, offset + HeaderNameLengthOffset);
-                var extraLength = ReadUInt16(data, offset + HeaderExtraLengthOffset);
-                var commentLength = ReadUInt16(data, offset + HeaderCommentLengthOffset);
-                if (compressedLength == UInt32.MaxValue || length == UInt32.MaxValue)
-                    throw new NotSupportedException("ZIP64 key file entries are not supported.");
-                var totalEntryLength = checked(CentralDirectoryHeaderLength + nameLength + extraLength + commentLength);
-                EnsureAvailable(data, offset, totalEntryLength);
-                var nameBytes = data.AsSpan(offset + CentralDirectoryHeaderLength, nameLength);
-                var encoding = (flags & Utf8FileNameFlag) != 0 ? utf8 : ArchiveExtractor.LegacyArchiveEncoding;
-                var name = encoding.GetString(nameBytes);
-                result.Add(new RemoteArchiveEntry
-                {
-                    FullName = name,
-                    CompressedLength = compressedLength,
-                    Length = length,
-                    IsDirectory = name.EndsWith("/") || name.EndsWith("\\"),
-                    IsEncrypted = (flags & 0x41) != 0
-                });
-                offset += totalEntryLength;
-            }
-            if (offset != data.Length)
-                throw new InvalidDataException("Unexpected data after the ZIP central directory.");
-            return result;
-        }
-
-        private static void EnsureAvailable(byte[] data, int offset, int length)
-        {
-            if (offset < 0 || length < 0 || offset > data.Length - length)
-                throw new InvalidDataException("Truncated ZIP central directory.");
-        }
-
-        private static ushort ReadUInt16(byte[] data, int offset)
-        {
-            EnsureAvailable(data, offset, sizeof(ushort));
-            return BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset, sizeof(ushort)));
-        }
-
-        private static uint ReadUInt32(byte[] data, int offset)
-        {
-            EnsureAvailable(data, offset, sizeof(uint));
-            return BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset, sizeof(uint)));
         }
     }
 }
