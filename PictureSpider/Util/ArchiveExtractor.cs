@@ -55,6 +55,7 @@ namespace PictureSpider
                 var archiveLength = new FileInfo(archivePath).Length;
                 if (archiveLength <= 0 || archiveLength > MaxArchiveBytes)
                     throw new InvalidDataException("Archive size is outside the configured limit.");
+                long extractionLimit = Math.Min(MaxExtractedBytes, archiveLength * MaxCompressionRatio);
 
                 var destinationRoot = Path.GetFullPath(destinationDirectory);
                 stagingRoot = destinationRoot + ".extracting-" + Guid.NewGuid().ToString("N");
@@ -85,11 +86,8 @@ namespace PictureSpider
                         throw new InvalidDataException("Archive entry type is not supported.");
                     if (entry.Size < 0 || entry.CompressedSize < 0 || entry.Size > MaxSingleFileBytes)
                         throw new InvalidDataException("Archive entry exceeds the single-file size limit.");
-                    if (entry.Size > 0 && entry.CompressedSize > 0 &&
-                        entry.Size > checked(entry.CompressedSize * (long)MaxCompressionRatio))
-                        throw new InvalidDataException("Archive entry exceeds the compression ratio limit.");
                     declaredTotal = checked(declaredTotal + entry.Size);
-                    if (declaredTotal > MaxExtractedBytes)
+                    if (declaredTotal > extractionLimit)
                         throw new InvalidDataException("Archive exceeds the total extracted size limit.");
                     var destinationPath = GetSafeDestinationPath(stagingRoot, entry.Key);
                     if (!destinationPaths.Add(destinationPath))
@@ -107,7 +105,7 @@ namespace PictureSpider
                                 break;
                             written = checked(written + read);
                             actualTotal = checked(actualTotal + read);
-                            if (written > MaxSingleFileBytes || actualTotal > MaxExtractedBytes)
+                            if (written > MaxSingleFileBytes || actualTotal > extractionLimit)
                                 throw new InvalidDataException("Archive exceeded the extraction size limit.");
                             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                         }
