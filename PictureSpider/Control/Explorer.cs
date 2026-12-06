@@ -20,9 +20,12 @@ namespace PictureSpider
         class ImageCache:IDisposable
         {
             public Image data=null;
+            public Bitmap preview;
             public DateTime required_time;
             public void Dispose()
             {
+                preview?.Dispose();
+                preview = null;
                 if(data != null)
                 {
                     data.Dispose();
@@ -48,8 +51,10 @@ namespace PictureSpider
             public int offset;
             public string path;
             public Rectangle bounds;
+            public bool needsLoad;
         }
         private List<AdjacentPreview> adjacentPreviews = new List<AdjacentPreview>();
+        private bool loadingPreviews;
         private bool previewJumping;
         private bool previewsEnabled = true;
         private const int previewSize = 120;
@@ -338,7 +343,20 @@ namespace PictureSpider
             void CanConvert(ref Guid srcPixelFormat, ref Guid dstPixelFormat, out bool pfCanConvert);
         }
 
-        private ImageCache Load(ExplorerFileBase eFile,int i)
+        private static Bitmap CreatePreview(Image image, int size)
+        {
+            try
+            {
+                float scale = Math.Min((float)size / image.Width, (float)size / image.Height);
+                return new Bitmap(image, Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)));
+            }
+            catch (Exception ex) when (ex is ArgumentException or ExternalException or OutOfMemoryException)
+            {
+                Console.WriteLine($"Can't create adjacent preview: {ex.Message}");
+                return null;
+            }
+        }
+        private ImageCache Load(ExplorerFileBase eFile,int i, int thumbnailSize)
         {
             var path = eFile.FilePath(i);
             lock (cacheLock)
@@ -394,6 +412,8 @@ namespace PictureSpider
                         cache.data = img;
                     }
                 }
+                if (thumbnailSize > 0 && cache.data?.Tag is int page && page >= 0)
+                    cache.preview = CreatePreview(cache.data, thumbnailSize);
                 lock (cacheLock)
                 {
                     if (!cache_pool.TryAdd(path, cache))
@@ -424,11 +444,11 @@ namespace PictureSpider
                 }
             }
         }
-        private void Load(ExplorerFileBase eFile, int s,int t)
+        private void Load(ExplorerFileBase eFile, int s,int t, int thumbnailSize)
         {
             for(var i = s;i<t;++i)
                 if(i>=0 && i<eFile.pageCount())
-                    Load(eFile,i);
+                    Load(eFile,i,thumbnailSize);
         }
         private (Rectangle bounds, bool horizontal, int count) GetPreviewLayout()
         {
@@ -512,6 +532,9 @@ namespace PictureSpider
             }
             return default;
         }
+        private int PreviewImageSize => LogicalToDeviceUnits(previewSize) - 2 * LogicalToDeviceUnits(previewBorder);
+        private Bitmap GetCachedPreview(string path) =>
+            cache_pool.TryGetValue(path, out var cache) ? cache.preview : null;
         private async void UpdateAdjacentPreviews(bool force = false)
         {
             var layout = GetPreviewLayout();
@@ -540,55 +563,79 @@ namespace PictureSpider
                     }
                 }
             }
+            int size = LogicalToDeviceUnits(previewSize);
+            foreach (var preview in previews)
+            {
+                int length = layout.horizontal ? layout.bounds.Width : layout.bounds.Height;
+                int position = (int)((long)(layout.count / 2 + preview.offset) * (length - size) / (layout.count - 1));
+                preview.bounds = new Rectangle(layout.bounds.X + (layout.horizontal ? position : 0),
+                    layout.bounds.Y + (layout.horizontal ? 0 : position), size, size);
+            }
             lock (cacheLock)
+            {
                 adjacentPreviews = previews;
+                foreach (var preview in previews)
+                    preview.needsLoad = !cache_pool.ContainsKey(preview.path);
+            }
             Cursor = Cursors.Default;
             Invalidate();
+            if (loadingPreviews)
+                return;
+            loadingPreviews = true;
             try
             {
-                // 只读取本地图片，复用主图缓存；预览本身不触发已读或下载。
-                foreach (var preview in previews)
+                do
                 {
-                    await Task.Run(() => Load(files[preview.index], preview.page));
-                    if (IsDisposed || Disposing || !ReferenceEquals(adjacentPreviews, previews))
-                        return;
-                    Invalidate(previewLayout.bounds);
+                    previews = adjacentPreviews;
+                    files = file_list;
+                    int target = PreviewImageSize;
+                    foreach (var next in previews.Where(x => x.needsLoad))
+                    {
+                        try
+                        {
+                            if (!cache_pool.ContainsKey(next.path))
+                                await Task.Run(() => Load(files[next.index], next.page, target));
+                            if (IsDisposed || Disposing)
+                                return;
+                            if (previews != adjacentPreviews)
+                                break;
+                            if (GetCachedPreview(next.path) != null)
+                                Invalidate(next.bounds);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException or OutOfMemoryException)
+                        {
+                            Console.WriteLine($"Can't load adjacent preview: {ex.Message}");
+                            if (previews != adjacentPreviews || IsDisposed || Disposing)
+                                break;
+                        }
+                    }
                 }
+                while (!IsDisposed && !Disposing && previews != adjacentPreviews);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException)
+            finally
             {
-                Console.WriteLine($"Can't load adjacent preview: {ex.Message}");
+                loadingPreviews = false;
             }
         }
         protected override void OnPaint(PaintEventArgs pe)
         {
             UpdateAdjacentPreviews();
             base.OnPaint(pe);
-            lock (cacheLock)
+            if (previewLayout.count > 0)
             {
-                foreach (var preview in adjacentPreviews)
-                    preview.bounds = Rectangle.Empty;
-                if (previewLayout.count == 0)
-                    return;
-                int size = LogicalToDeviceUnits(previewSize);
                 int border = LogicalToDeviceUnits(previewBorder);
                 using var pen = new Pen(SystemColors.Highlight, border);
                 foreach (var preview in adjacentPreviews)
                 {
                     if (preview.offset != 0 && !file_list[preview.index].isPageValid(preview.page)
-                        || !cache_pool.TryGetValue(preview.path, out var cache)
-                        || cache.data == null || cache.data.Tag is not int pageTag || pageTag < 0)
+                        || !pe.ClipRectangle.IntersectsWith(preview.bounds)
+                        || GetCachedPreview(preview.path) is not { } image)
                         continue;
-                    // 最大化的竖列均分剩余高度，首末单元贴边；缩略图本身不缩放。
-                    int length = previewLayout.horizontal ? previewLayout.bounds.Width : previewLayout.bounds.Height;
-                    int position = (int)((long)(previewLayout.count / 2 + preview.offset) * (length - size) / (previewLayout.count - 1));
-                    preview.bounds = new Rectangle(previewLayout.bounds.X + (previewLayout.horizontal ? position : 0),
-                        previewLayout.bounds.Y + (previewLayout.horizontal ? 0 : position), size, size);
                     var inner = Rectangle.Inflate(preview.bounds, -border, -border);
-                    float scale = Math.Min((float)inner.Width / cache.data.Width, (float)inner.Height / cache.data.Height);
-                    int width = (int)(cache.data.Width * scale);
-                    int height = (int)(cache.data.Height * scale);
-                    pe.Graphics.DrawImage(cache.data, new Rectangle(inner.X + (inner.Width - width) / 2,
+                    double scale = Math.Min((double)inner.Width / image.Width, (double)inner.Height / image.Height);
+                    int width = Math.Max(1, (int)Math.Round(image.Width * scale));
+                    int height = Math.Max(1, (int)Math.Round(image.Height * scale));
+                    pe.Graphics.DrawImage(image, new Rectangle(inner.X + (inner.Width - width) / 2,
                         inner.Y + (inner.Height - height) / 2, width, height));
                     if (preview.offset == 0)
                         pe.Graphics.DrawRectangle(pen, Rectangle.Inflate(preview.bounds, -border / 2, -border / 2));
@@ -614,7 +661,8 @@ namespace PictureSpider
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            Cursor = adjacentPreviews.Any(x => x.offset != 0 && x.bounds.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
+            Cursor = adjacentPreviews.Any(x => x.offset != 0 && x.bounds.Contains(e.Location)
+                && file_list[x.index].isPageValid(x.page) && GetCachedPreview(x.path) != null) ? Cursors.Hand : Cursors.Default;
         }
         protected override void OnMouseLeave(EventArgs e)
         {
@@ -628,7 +676,7 @@ namespace PictureSpider
                 return;
             var previews = adjacentPreviews;
             var target = previews.FirstOrDefault(x => x.bounds.Contains(e.Location));
-            if (target == null || target.offset == 0 || !file_list[target.index].isPageValid(target.page))
+            if (target == null || target.offset == 0 || GetCachedPreview(target.path) == null || !file_list[target.index].isPageValid(target.page))
                 return;
             previewJumping = true;
             try
@@ -649,10 +697,12 @@ namespace PictureSpider
             if (i >= file_list.Count || i < 0)
                 return;
             ExplorerFileBase illust = file_list[i];
+            int thumbnailSize = previewsEnabled ? PreviewImageSize : 0;
+            int currentThumbnailSize = illust.pageCount() > 1 ? thumbnailSize : 0;
             // 取出缓存到设置显示对象期间不能被后台淘汰；后台解码仍在锁外执行。
             lock (cacheLock)
             {
-                ImageCache cache = Load(illust,j);
+                ImageCache cache = Load(illust,j,currentThumbnailSize);
                 displayedCache = cache;
                 this.Image = cache.data;
             }
@@ -677,9 +727,9 @@ namespace PictureSpider
                 {
                     //不能写成Task.Run(() => Load(illust_list[idx]));否则[]运行函数时才执行，此时idx的值已经改变
                     ExplorerFileBase tmp = file_list[idx];
-                    Task.Run(() => Load(tmp,0,30));
+                    Task.Run(() => Load(tmp,0,30,tmp.pageCount() > 1 ? thumbnailSize : 0));
                 }
-            Task.Run(() => Load(illust, j-20, j+20));
+            Task.Run(() => Load(illust, j-20, j+20,currentThumbnailSize));
         }
         //标记当前为已读
         private Task MarkReaded()
