@@ -19,7 +19,8 @@ namespace PictureSpider
     {
         None = 0,
         Queued = 1,
-        Followed = 2
+        Followed = 2,
+        Preview = 3
     }
 
     public class BaseUser
@@ -37,7 +38,7 @@ namespace PictureSpider
         [DefaultValue("")]
         public virtual string displayText { get; set; }//显示在UI上的队列名
         private UserFollowQueueStatus _followStatus;
-        [Column(TypeName = "enum('None','Queued','Followed')")]
+        [Column(TypeName = "enum('None','Queued','Followed','Preview')")]
         public UserFollowQueueStatus followStatus
         {
             get => _followStatus;

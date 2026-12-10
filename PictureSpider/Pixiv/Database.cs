@@ -63,7 +63,9 @@ namespace PictureSpider.Pixiv
         }
         public async Task<List<Illust>> GetIllustFullSortedByUser(int userId)
         {
-            var result = await Illusts.Where(x => x.userId == userId).OrderByDescending(x => x.id).ToListAsync();
+            var result = await Illusts.Where(x => x.userId == userId && (x.bookmarked
+                || !Users.Any(user => user.userId == userId && user.followStatus == UserFollowQueueStatus.Preview)))
+                .OrderByDescending(x => x.id).ToListAsync();
             foreach (var illust in result)
                 illust.ugoiraFrames ??= "";
             return result;

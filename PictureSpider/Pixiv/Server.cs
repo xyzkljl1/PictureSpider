@@ -292,10 +292,12 @@ namespace PictureSpider.Pixiv
             if (queue.type == ExplorerQueue.QueueType.Main || queue.type == ExplorerQueue.QueueType.MainR)
             {
                 bool is_private = queue.type == ExplorerQueue.QueueType.MainR;
+                var previewUsers = (await database.Users.Where(user => user.followStatus == UserFollowQueueStatus.Preview)
+                    .Select(user => user.userId).ToListAsync()).ToHashSet();
                 var ids = await database.GetQueue(queue.id == "NicheR");
                 var id_list = ids.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList();
                 foreach (var illust in await database.GetIllustFull(id_list))
-                    if ((illust.xRestrict > 0) == is_private && !illust.readed && !illust.bookmarked)
+                    if ((illust.xRestrict > 0) == is_private && !illust.readed && !illust.bookmarked && !previewUsers.Contains(illust.userId))
                         illusts.Add(illust);
             }
             else if (queue.type == ExplorerQueue.QueueType.Fav || queue.type == ExplorerQueue.QueueType.FavR)
