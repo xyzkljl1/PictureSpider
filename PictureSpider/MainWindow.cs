@@ -29,7 +29,6 @@ namespace PictureSpider
             InitializeComponent();
             //初始化
             InitButton.Visible = config.ShowInitButton;
-            InitializeLocalDebug(_pixiv_server);
             servers.Add(_pixiv_server);
             servers.AddRange(other_servers);
             //servers.Add(_twitter_server);
@@ -113,7 +112,12 @@ namespace PictureSpider
             Deactivate += (s, e) => pressedBrowserKeys.Clear();
             Disposed += (s, e) => Application.RemoveMessageFilter(this);
         }
-        partial void InitializeLocalDebug(Pixiv.Server pixiv_server);
+        private static Label CreateSectionHeader(string text) => new Label
+        {
+            Text = text, Dock = DockStyle.Top, Height = 24, Margin = Padding.Empty,
+            TextAlign = System.Drawing.ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false,
+            Cursor = Cursors.Hand, AccessibleRole = AccessibleRole.PushButton
+        };
         private void UpdateSidePanelLayout(object sender, EventArgs e)
         {
             var selected = queueTreeView.SelectedNode;
@@ -205,7 +209,7 @@ namespace PictureSpider
             PictureSpider.BindHandleProvider bindHandleProvider1 = new PictureSpider.BindHandleProvider();
             this.InitButton = new System.Windows.Forms.Button();
             this.queueTreeView = new PictureSpider.QueueTreeView();
-            this.queueHeader = new System.Windows.Forms.Label();
+            this.queueHeader = CreateSectionHeader("▾ 队列");
             var queuePanel = new System.Windows.Forms.Panel();
             this.QueueTools = new System.Windows.Forms.FlowLayoutPanel();
             this.AuthorBox = new PictureSpider.AuthorBox();
@@ -245,9 +249,9 @@ namespace PictureSpider
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
             sidePanel.Controls.Add(this.QueueTools, 0, 0);
-            var moreSection = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
-            var moreHeader = new Button { Text = "▸ 更多操作", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var moreSection = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill, ColumnCount = 1, Margin = Padding.Empty };
+            var moreHeader = CreateSectionHeader("▸ 更多操作");
             var moreButtons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.TopDown, WrapContents = false, Visible = false, Margin = Padding.Empty };
             var resetExclusions = new Button { Text = "清除本组单页排除", AutoSize = true, Enabled = false };
@@ -259,8 +263,8 @@ namespace PictureSpider
             };
             resetExclusions.Click += async (s, e) => await MainExplorer.ResetCurrentPageExclusionsAsync();
             moreButtons.Controls.Add(resetExclusions);
-            moreSection.Controls.Add(moreHeader);
-            moreSection.Controls.Add(moreButtons);
+            moreSection.Controls.Add(moreHeader, 0, 0);
+            moreSection.Controls.Add(moreButtons, 0, 1);
             sidePanel.Controls.Add(moreSection, 0, 1);
             sidePanel.Controls.Add(queuePanel, 0, 2);
             sidePanel.Controls.Add(this.AuthorBox, 0, 3);
@@ -300,15 +304,7 @@ namespace PictureSpider
             queuePanel.Name = "queuePanel";
             queuePanel.Controls.Add(this.queueTreeView);
             queuePanel.Controls.Add(this.queueHeader);
-            this.queueHeader.Dock = System.Windows.Forms.DockStyle.Top;
-            this.queueHeader.Height = 24;
             this.queueHeader.Name = "queueHeader";
-            this.queueHeader.Text = "▾ 队列";
-            this.queueHeader.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.queueHeader.AutoEllipsis = true;
-            this.queueHeader.UseMnemonic = false;
-            this.queueHeader.Cursor = System.Windows.Forms.Cursors.Hand;
-            this.queueHeader.AccessibleRole = System.Windows.Forms.AccessibleRole.PushButton;
             // 
             // queueTreeView
             // 

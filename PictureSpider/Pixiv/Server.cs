@@ -444,7 +444,6 @@ namespace PictureSpider.Pixiv
         }
         /*Query开头的函数供UI从主线程调用,此处应该只进行数据库操作从而避免线程安全问题*/
 
-        partial void ConfigureLocalDebug(ref Func<Task> runPendingStep);
         private async Task RunSchedule(bool enableScheduleTasks)
         {
             int last_daily_task = DateTime.Now.Day;
@@ -457,10 +456,8 @@ namespace PictureSpider.Pixiv
                 foreach (var id in await database.Illusts.Where(x => !x.readed && x.downloadStatus == DownloadStatus.Downloading).Select(x => x.id).ToListAsync())
                     illust_download_queue.Add(id);
             }
-            Func<Task> runPendingStep = ApplyPendingUiOperations;
-            ConfigureLocalDebug(ref runPendingStep);
             await RunPendingAndScheduleLoop(
-                runPendingStep,
+                ApplyPendingUiOperations,
                 async () =>
                 {
                     if(DateTime.Now.Day!=last_daily_task)
@@ -531,11 +528,11 @@ namespace PictureSpider.Pixiv
             await DownloadIllustsInExplorerQueue();
             Log("Fetch Task Done");
         }
-        private async Task GenerateExplorerQueue(bool force=false)
+        private async Task GenerateExplorerQueue()
         {
             const int UpdateInterval = 7;//单位:天，达到这个时间才刷新,
             const int MaxSize = 3000;
-            if (force||(await database.GetQueueUpdateInterval())>=UpdateInterval||(await database.GetQueue()).Length<2)
+            if ((await database.GetQueueUpdateInterval())>=UpdateInterval||(await database.GetQueue()).Length<2)
             {
                 var list_nonprivate = new List<Illust>();
                 var list_private = new List<Illust>();
