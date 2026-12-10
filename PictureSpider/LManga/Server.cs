@@ -44,7 +44,7 @@ namespace PictureSpider.LManga
                 var chapterDir = chapterDirs[i];
 
                 var pages = Directory.GetFiles(chapterDir)
-                    .Where(path => Path.GetExtension(path).IsImage())
+                    .Where(path => path.IsImage())
                     .OrderBy(Path.GetFileName)
                     .Select(Path.GetFullPath)
                     .ToList();

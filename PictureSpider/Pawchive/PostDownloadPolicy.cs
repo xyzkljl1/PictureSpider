@@ -149,8 +149,8 @@ namespace PictureSpider.Pawchive
         }
 
         internal static bool IsImageOnlyArchive(List<RemoteArchiveEntry> entries) =>
-            entries.Any(x => !x.IsDirectory && Path.GetExtension(x.FullName ?? "").IsImage()) && entries.All(x => !x.IsEncrypted
-                && (x.IsDirectory || Path.GetExtension(x.FullName ?? "").IsImage()
+            entries.Any(x => !x.IsDirectory && x.FullName.IsImage()) && entries.All(x => !x.IsEncrypted
+                && (x.IsDirectory || x.FullName.IsImage()
                     || string.Equals(Path.GetExtension(x.FullName), ".txt", StringComparison.OrdinalIgnoreCase)));
     }
 }

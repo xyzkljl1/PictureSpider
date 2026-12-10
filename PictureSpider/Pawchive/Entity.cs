@@ -26,7 +26,7 @@ namespace PictureSpider.Pawchive
         [NotMapped]
         public bool Dettached
         {
-            get { return !Ext.IsImage(); }
+            get { return !Ext.IsImageExt(); }
         }
         // 对于Detach类型，用readed表示已经下载过至少一次
         [NotMapped]
@@ -78,7 +78,7 @@ namespace PictureSpider.Pawchive
         }
 
         [NotMapped]
-        public bool DownloadPreview => Ext.IsImage() && GetGroup is { previewOnly: true, IsChild: false };
+        public bool DownloadPreview => Ext.IsImageExt() && GetGroup is { previewOnly: true, IsChild: false };
         [NotMapped]
         public string DownloadSubPath => DownloadPreview ? GetPreviewPath(TmpSubPath) : TmpSubPath;
         public static string GetPreviewPath(string path)
@@ -126,7 +126,7 @@ namespace PictureSpider.Pawchive
         [NotMapped]
         public bool Dettached
         {
-            get { return !Ext.IsImage(); }
+            get { return !Ext.IsImageExt(); }
         }*/
         [NotMapped]
         public string service { get { return workGroup.service; } }
@@ -134,7 +134,7 @@ namespace PictureSpider.Pawchive
         [Column(TypeName = "enum('Mega','GoogleDrive','MegaFolderReference')")]
         public ExternalWorkType type { get; set; }
         [NotMapped]
-        public bool IsMegaImage => type == ExternalWorkType.Mega && Ext.IsImage();
+        public bool IsMegaImage => type == ExternalWorkType.Mega && Ext.IsImageExt();
         [NotMapped]
         public bool IsMegaFolderReference => type == ExternalWorkType.MegaFolderReference;
 
@@ -225,7 +225,7 @@ namespace PictureSpider.Pawchive
 
         public IEnumerable<PawchiveBaseWork> GetImagePages()
         {
-            var images = works.Where(x => x.Ext.IsImage());
+            var images = works.Where(x => x.Ext.IsImageExt());
             if (HasMegaImageSource)
                 images = images.Where(x => x.urlPath == cover?.urlPath);
             return images.Cast<PawchiveBaseWork>().Concat(externalWorks.Where(x => x.IsMegaImage));
@@ -242,10 +242,10 @@ namespace PictureSpider.Pawchive
                     ? work.urlPath.StartsWith("Attachment/", StringComparison.Ordinal) ? user.downloadAttachmentArchiveImages
                         : user.DownloadsExternalArchiveImages
                     : work.coverGroup == this ? user.downloadCover || fav : attachmentImages)
-                    && work.Ext.IsImage())).Cast<PawchiveBaseWork>();
+                    && work.Ext.IsImageExt())).Cast<PawchiveBaseWork>();
             if (megaImages)
                 selected = selected.Concat(externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.Mega
-                    && (x.Ext.IsImage() || x.Ext.IsZip()) && x.url != null));
+                    && (x.Ext.IsImageExt() || x.Ext.IsZip()) && x.url != null));
             else if (user.dowloadExternalWorks != User.DownloadExternalWorkType.None)
                 selected = selected.Concat(user.dowloadExternalWorks == User.DownloadExternalWorkType.GoogleDriveImageZip
                     ? externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.GoogleDrive && x.Ext == ".zip")
@@ -371,7 +371,7 @@ namespace PictureSpider.Pawchive
             userId = illustGroup.user.DbKey;
             bookmarked = illustGroup.fav;
             readed = illustGroup.readed;
-            sortedIllusts = illustGroup.externalWorks.Where(x => x.Ext.IsImage()).ToList();
+            sortedIllusts = illustGroup.externalWorks.Where(x => x.Ext.IsImageExt()).ToList();
             foreach (var work in sortedIllusts)
                 work.workGroup ??= illustGroup;
             sortedIllusts.Sort((x, y) => x.index.CompareTo(y.index));

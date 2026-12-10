@@ -21,7 +21,7 @@ namespace PictureSpider.Kemono
         [NotMapped]
         public bool Dettached
         {
-            get { return !Ext.IsImage(); }
+            get { return !Ext.IsImageExt(); }
         }
         // 对于Detach类型，用readed表示已经下载过至少一次
         [NotMapped]
@@ -118,7 +118,7 @@ namespace PictureSpider.Kemono
         [NotMapped]
         public bool Dettached
         {
-            get { return !Ext.IsImage(); }
+            get { return !Ext.IsImageExt(); }
         }*/
         [NotMapped]
         public string service { get { return workGroup.service; } }
@@ -238,7 +238,7 @@ namespace PictureSpider.Kemono
             userId = illustGroup.user.DbKey;
             bookmarked = illustGroup.fav;
             readed = illustGroup.readed;
-            sortedIllusts = illustGroup.works.Where(x=>x.Ext.IsImage()).ToList();
+            sortedIllusts = illustGroup.works.Where(x=>x.Ext.IsImageExt()).ToList();
             foreach (var work in sortedIllusts)
                 work.workGroup ??= illustGroup;
             sortedIllusts.Sort((x, y) => x.index.CompareTo(y.index));
@@ -284,7 +284,7 @@ namespace PictureSpider.Kemono
             userId = illustGroup.user.DbKey;
             bookmarked = illustGroup.fav;
             readed = illustGroup.readed;
-            sortedIllusts = illustGroup.externalWorks.Where(x => x.Ext.IsImage()).ToList();
+            sortedIllusts = illustGroup.externalWorks.Where(x => x.Ext.IsImageExt()).ToList();
             foreach (var work in sortedIllusts)
                 work.workGroup ??= illustGroup;
             sortedIllusts.Sort((x, y) => x.index.CompareTo(y.index));

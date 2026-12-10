@@ -162,7 +162,7 @@ namespace PictureSpider.Pawchive
                         var rootUri = new Uri(url);
                         foreach (var meganode in await mega.GetNodesFromLinkAsync(rootUri))//GetNodesFromLinkAsync是递归的
                             if (meganode.Type == NodeType.File && (megaImages
-                                ? Path.GetExtension(meganode.Name).IsImage() : Path.GetExtension(meganode.Name).IsVideo()))
+                                ? meganode.Name.IsImage() : Path.GetExtension(meganode.Name).IsVideo()))
                                 files.Add((meganode.Id, meganode.Name, GetMegaLink(meganode, rootUri).AbsoluteUri, meganode.Size));
                     }
                     else if (url.StartsWith("https://drive.google.com/"))
@@ -666,7 +666,7 @@ namespace PictureSpider.Pawchive
             var preservedCover = !illustGroup.user.downloadCover ? illustGroup.cover : null;
             database.Works.RemoveRange(illustGroup.works.Where(x => x != preservedCover).ToList());
             illustGroup.works.Clear();
-            if (preservedCover is not null && preservedCover.Ext.IsImage())
+            if (preservedCover is not null && preservedCover.Ext.IsImageExt())
                 illustGroup.works.Add(preservedCover);
             await database.SaveChangesAsync();
             illustGroup.fetchedTime = DateTime.Now;
@@ -676,7 +676,7 @@ namespace PictureSpider.Pawchive
             illustGroup.embedUrl = doc["embed"]?.Value<string>("url");
             // 图片封面也作为第一页，复用附件的下载和浏览逻辑。
             var file = doc["file"];
-            if (illustGroup.user.downloadCover && !String.IsNullOrWhiteSpace(file?.Value<string>("path")) && Path.GetExtension(file.Value<string>("name") ?? "").ToLower().IsImage())
+            if (illustGroup.user.downloadCover && !String.IsNullOrWhiteSpace(file?.Value<string>("path")) && file.Value<string>("name").IsImage())
             {
                 var cover = illustGroup.cover;
                 if (cover is null || cover.urlPath != file.Value<string>("path"))
@@ -794,7 +794,7 @@ namespace PictureSpider.Pawchive
             }
             var files = entries.Where(x => !x.IsDirectory && !String.IsNullOrWhiteSpace(x.FullName)
                 && !x.FullName.Contains('/') && !x.FullName.Contains('\\')
-                && Path.GetExtension(x.FullName).IsImage()
+                && x.FullName.IsImage()
                 && Regex.IsMatch(Path.GetFileNameWithoutExtension(x.FullName), "^[A-Za-z0-9_-]{8}#[A-Za-z0-9_-]{43}$")).ToList();
             if (files.Count != 1)
             {
@@ -1320,7 +1320,7 @@ namespace PictureSpider.Pawchive
                         }
                         // 父组目录也存放子组解压的图片，只删除本组登记的图片及其临时文件。
                         var root = Path.GetFullPath(download_dir_tmp).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                        var paths = group.works.Where(x => x.Ext.IsImage())
+                        var paths = group.works.Where(x => x.Ext.IsImageExt())
                             .SelectMany(x => new[] { Path.Combine(download_dir_tmp, x.TmpSubPath), Path.Combine(download_dir_tmp, Work.GetPreviewPath(x.TmpSubPath)) })
                             .SelectMany(x => new[] { x, x + ".aria2", x + ".part", x + ".part.aria2" })
                             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -1373,7 +1373,7 @@ namespace PictureSpider.Pawchive
                     var dir = Path.GetDirectoryName(path).Replace('\\','/');
                     var filename = Path.GetFileName(path);
                     var ext = work.Ext;
-                    if ((ext.IsImage() || ext.IsVideo()) && work is Work)
+                    if ((ext.IsImageExt() || ext.IsVideo()) && work is Work)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(2));
                         Util.TouchDir(dir);
@@ -1448,7 +1448,7 @@ namespace PictureSpider.Pawchive
                         if (!localComplete)
                         {
 //                            Log($"Download Fail: {illust.url}");
-                            if (illust is Work failed && failed.Ext.IsImage() && !failed.GetGroup.IsChild)
+                            if (illust is Work failed && failed.Ext.IsImageExt() && !failed.GetGroup.IsChild)
                                 failedImages.Add(failed);
                             else
                             {

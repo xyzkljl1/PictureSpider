@@ -138,9 +138,13 @@ namespace PictureSpider
         public static HashSet<string> imageExtensions = new HashSet<string>{
                 ".jpeg", ".jpg", ".png", ".gif",".webp",".bmp",".jfif",".jpe",".avif"
             };
-        public static bool IsImage(this string ext)
+        public static bool IsImageExt(this string ext)
         {
-            return imageExtensions.Contains(ext.ToLower());
+            return !string.IsNullOrEmpty(ext) && imageExtensions.Contains(ext.ToLower());
+        }
+        public static bool IsImage(this string path)
+        {
+            return Path.GetExtension(path).IsImageExt();
         }
 
         public static HashSet<string> videoExtensions = new HashSet<string>{

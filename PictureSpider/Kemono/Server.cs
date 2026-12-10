@@ -493,7 +493,7 @@ namespace PictureSpider.Kemono
                 case PendingUiOperationKind.ResetPageExclusions:
                     {
                         if (await FindWorkGroupByDbKey(operation.TargetKey) is WorkGroup group)
-                            foreach (var page in group.works.Where(x => x.Ext.IsImage()))
+                            foreach (var page in group.works.Where(x => x.Ext.IsImageExt()))
                                 page.excluded = false;
                         return;
                     }
@@ -826,7 +826,7 @@ namespace PictureSpider.Kemono
                     if (workGroup.user.downloadAttachmentVideos)
                         works.AddRange(workGroup.works.Where(work => work.Ext.IsVideo()));
                     if (workGroup.user.downloadAttachmentImages)
-                        works.AddRange(workGroup.works.Where(work => work.Ext.IsImage()));
+                        works.AddRange(workGroup.works.Where(work => work.Ext.IsImageExt()));
                     if (workGroup.user.dowloadExternalWorks)
                         works.AddRange(workGroup.externalWorks);
                     foreach (var work in works)
@@ -1132,7 +1132,7 @@ namespace PictureSpider.Kemono
                     var filename = Path.GetFileName(path);
                     var ext = work.Ext;
                     var addResult = DownloadAddResult.Added;
-                    if(ext.IsImage() && work is Work)
+                    if(ext.IsImageExt() && work is Work)
                     {
                         if(!await ElectWorkURLHost(work as Work))
                             LogError($"Fail to find valid host1 from n1~n4:work {(work as Work).urlPath}");
