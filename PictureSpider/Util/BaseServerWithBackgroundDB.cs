@@ -76,27 +76,21 @@ namespace PictureSpider
         }
         public override async Task<bool> ResetPageExclusions(ExplorerFileBase file)
         {
-            var pages = Enumerable.Range(0, file.pageCount()).Where(page => !file.isPageValid(page)).ToList();
-            if (pages.Count == 0)
-                return true;
             var fileEx = (ExplorerFileBaseEx)file;
-            using var db = NewDbContext();
-            db.PendingUiOperations.AddRange(pages.Select(page => new PendingUiOperation
-            {
-                Kind = PendingUiOperationKind.SetPageExcluded,
-                TargetKey = fileEx.GetPageDbKey(page),
-                Value = 0
-            }));
             try
             {
-                await db.SaveChangesAsync();
+                await QueuePendingUiOperation(new PendingUiOperation
+                {
+                    Kind = PendingUiOperationKind.ResetPageExclusions,
+                    TargetKey = fileEx.DbKey
+                });
             }
             catch (Exception ex) when (ex is DbUpdateException or System.Data.Common.DbException)
             {
                 LogError($"ResetPageExclusions {fileEx.DbKey}: {ex.GetBaseException().Message}");
                 return false;
             }
-            foreach (int page in pages)
+            for (int page = 0; page < file.pageCount(); page++)
                 file.ClearPageExclusion(page);
             return true;
         }

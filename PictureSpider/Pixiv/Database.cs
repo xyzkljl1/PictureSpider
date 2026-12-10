@@ -27,7 +27,7 @@ namespace PictureSpider.Pixiv
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.Kind).HasConversion<string>()
-                .HasColumnType("enum('SetReaded','SetBookmarked','SetPageExcluded','SetUserFollowOrQueue','AddQueuedUser','SetTagStatus','SetLoginInfo')");
+                .HasColumnType("enum('SetReaded','SetBookmarked','SetPageExcluded','SetUserFollowOrQueue','AddQueuedUser','SetTagStatus','SetLoginInfo','ResetPageExclusions')");
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.Cookie).HasColumnType("text");
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.UserAgent).HasColumnType("text");
             var illust = modelBuilder.Entity<Illust>();

@@ -130,6 +130,8 @@ namespace PictureSpider.Twitter
             return user;
         }
 
+        public override Task<bool> ResetPageExclusions(ExplorerFileBase file) => Task.FromResult(true);
+
         protected override async Task<IHasReadFav> FindWorkGroupByDbKey(string key)
         {
             return await database.Medias.FirstOrDefaultAsync(x => x.id == key);

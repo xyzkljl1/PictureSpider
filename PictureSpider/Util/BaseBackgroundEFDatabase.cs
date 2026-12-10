@@ -12,7 +12,8 @@ namespace PictureSpider
         SetPageExcluded = 3,
         SetUserFollowOrQueue = 4,
         SetTagStatus = 6,
-        SetLoginInfo = 7
+        SetLoginInfo = 7,
+        ResetPageExclusions = 8
     }
 
     [Table("PendingUiOperations")]

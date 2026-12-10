@@ -490,6 +490,13 @@ namespace PictureSpider.Kemono
         {
             switch (operation.Kind)
             {
+                case PendingUiOperationKind.ResetPageExclusions:
+                    {
+                        if (await FindWorkGroupByDbKey(operation.TargetKey) is WorkGroup group)
+                            foreach (var page in group.works.Where(x => x.Ext.IsImage()))
+                                page.excluded = false;
+                        return;
+                    }
                 case PendingUiOperationKind.SetPageExcluded:
                     {
                         var parts = operation.TargetKey.Split(new[] { '|' }, 3);

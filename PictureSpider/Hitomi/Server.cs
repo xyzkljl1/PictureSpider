@@ -722,6 +722,13 @@ namespace PictureSpider.Hitomi
                             group.downloadStatus = DownloadStatus.Downloading;
                         return;
                     }
+                case PendingUiOperationKind.ResetPageExclusions:
+                    {
+                        if (await FindWorkGroupByDbKey(operation.TargetKey) is IllustGroup group)
+                            foreach (var page in group.illusts)
+                                page.excluded = false;
+                        return;
+                    }
                 case PendingUiOperationKind.SetPageExcluded:
                     if (int.TryParse(operation.TargetKey, out var illustId))
                     {

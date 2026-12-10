@@ -467,6 +467,13 @@ namespace PictureSpider.Pawchive
                         group.fav = value;
                         return;
                     }
+                case PendingUiOperationKind.ResetPageExclusions:
+                    {
+                        if (await FindWorkGroupByDbKey(operation.TargetKey) is WorkGroup group)
+                            foreach (var page in group.GetImagePages())
+                                page.excluded = false;
+                        return;
+                    }
                 case PendingUiOperationKind.SetPageExcluded:
                     {
                         var parts = operation.TargetKey.Split(new[] { '|' }, 3);

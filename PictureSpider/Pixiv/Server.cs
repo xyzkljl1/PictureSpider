@@ -389,6 +389,10 @@ namespace PictureSpider.Pixiv
                     else
                         LogError($"Invalid pending tag status: {operation.Id}");
                     break;
+                case PendingUiOperationKind.ResetPageExclusions:
+                    if (int.TryParse(operation.TargetKey, out var groupId))
+                        await database.UpdateIllustBookmarkEach(groupId, string.Empty);
+                    break;
                 case PendingUiOperationKind.SetPageExcluded:
                     {
                         var keys = operation.TargetKey.Split('/');
