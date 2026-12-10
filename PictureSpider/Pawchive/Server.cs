@@ -509,7 +509,7 @@ namespace PictureSpider.Pawchive
                             user.displayText = user.displayId = id;
                             database.Users.Add(user);
                         }
-                        user.FollowQueueStatus = (UserFollowQueueStatus)operation.Value;
+                        user.followStatus = (UserFollowQueueStatus)operation.Value;
                         return;
                     }
             }
@@ -962,7 +962,7 @@ namespace PictureSpider.Pawchive
                                     where illustGroup.downloadStatus == DownloadStatus.Downloading
                                            && illustGroup.fetched == true
                                            && (illustGroup.fav || !illustGroup.readed)
-                                           && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                           && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                     select illustGroup).ToList();
                 var tmp = downloadQueue.Count;
                 foreach (var workGroup in illustGroups)
@@ -1076,7 +1076,7 @@ namespace PictureSpider.Pawchive
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Fav, "0", "Fav"));
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Main, "0", "Main"));
             using var db = NewDbContext(true);
-            foreach (var user in db.Users.AsNoTracking().Where(x => x.queued).ToList())
+            foreach (var user in db.Users.AsNoTracking().Where(x => x.followStatus == UserFollowQueueStatus.Queued).ToList())
                 ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.User, $"{user.service}/{user.id}", user.displayId));
             return ret;
         }
@@ -1096,7 +1096,7 @@ namespace PictureSpider.Pawchive
                                     where (illustGroup.fetched || illustGroup.downloadStatus == DownloadStatus.Pending)
                                        && illustGroup.readed == false && illustGroup.fav == false
                                        && !illustGroup.isNonImage
-                                       && illustGroup.user.followed
+                                       && illustGroup.user.followStatus == UserFollowQueueStatus.Followed
                                        && (illustGroup.downloadStatus == DownloadStatus.Pending
                                            || illustGroup.downloadStatus == DownloadStatus.Downloading
                                            || illustGroup.downloadStatus == DownloadStatus.Downloaded)
@@ -1173,14 +1173,14 @@ namespace PictureSpider.Pawchive
             //获取follow/queue作者的作品
             var fetchedUsers = new List<User>();
             foreach (var user in (from user in database.Users
-                                  where user.followed == true || user.queued == true
+                                  where user.followStatus != UserFollowQueueStatus.None
                                   select user).ToList())
                 if (await FetchWorkGroupListByUser(user))
                     fetchedUsers.Add(user);
             Log("Fetch User Done");
             foreach (var illustGroup in (from illustGroup in database.WorkGroups
                                          where illustGroup.fetched == false && illustGroup.parentId == null
-                                            && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                            && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                          select illustGroup).ToList())
             {
                 await FetchWorkGroup(illustGroup);
@@ -1222,7 +1222,7 @@ namespace PictureSpider.Pawchive
             using (var db = NewDbContext(true))
             {
                 var user = db.Users.AsNoTracking().Where(x => x.id == id && x.service == service).FirstOrDefault();
-                if (user is not null && (user.followed || user.queued))
+                if (user is not null && user.followStatus != UserFollowQueueStatus.None)
                     return;
             }
             await QueuePendingUiOperation(new PendingUiOperation

@@ -15,6 +15,7 @@ namespace PictureSpider.Twitter
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<User>().Property(x => x.followStatus).HasDefaultValue(UserFollowQueueStatus.None);
             // 保持已有时间列的精度，避免迁移时修改无关列。
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.CreatedAt).HasColumnType("datetime(6)");
             modelBuilder.Entity<AuthState>().Property(x => x.UpdatedAt).HasColumnType("datetime(6)");
@@ -44,11 +45,11 @@ namespace PictureSpider.Twitter
         {
             var query = Users.Where(user => !user.invalid);
             if (followed && queued)
-                query = query.Where(user => user.followed || user.queued);
+                query = query.Where(user => user.followStatus != UserFollowQueueStatus.None);
             else if (followed)
-                query = query.Where(user => user.followed);
+                query = query.Where(user => user.followStatus == UserFollowQueueStatus.Followed);
             else if (queued)
-                query = query.Where(user => user.queued);
+                query = query.Where(user => user.followStatus == UserFollowQueueStatus.Queued);
             return await query.ToListAsync();
         }
 
@@ -59,7 +60,7 @@ namespace PictureSpider.Twitter
 
         public async Task<List<Media>> GetWaitingDownloadMedia(int limit = -1)
         {
-            var userIds = Users.Where(user => !user.invalid && (user.queued || user.followed)).Select(user => user.id);
+            var userIds = Users.Where(user => !user.invalid && user.followStatus != UserFollowQueueStatus.None).Select(user => user.id);
             // Drain accumulated media in newest-tweet-first batches controlled by Server.DownloadLimitPerRun.
             var query = Medias.Where(media => !media.downloaded
                                               && !media.download_unavailable
@@ -72,7 +73,7 @@ namespace PictureSpider.Twitter
 
         internal IQueryable<Media> GetFollowedUnreadMedia()
         {
-            var userIds = Users.Where(user => user.followed).Select(user => user.id);
+            var userIds = Users.Where(user => user.followStatus == UserFollowQueueStatus.Followed).Select(user => user.id);
             return Medias.Where(media => media.downloaded
                                                && userIds.Contains(media.user_id)
                                                && !media.readed

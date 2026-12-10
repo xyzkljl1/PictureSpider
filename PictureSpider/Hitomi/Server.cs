@@ -172,12 +172,12 @@ namespace PictureSpider.Hitomi
                                            && illustGroup.downloadStatus == DownloadStatus.Downloading
                                            && !illustGroup.isCollection
                                            && (illustGroup.fav || !illustGroup.readed)
-                                           && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                           && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                     select illustGroup).ToList();
                 var tmp = downloadQueue.Count;
                 var downloadOrder = new Dictionary<int, int>();
                 foreach (var illustGroup in illustGroups
-                    .OrderBy(x => x.user.followed && !x.readed && !x.fav ? 0 : x.user.queued ? 1 : 2)
+                    .OrderBy(x => x.user.followStatus == UserFollowQueueStatus.Followed && !x.readed && !x.fav ? 0 : x.user.followStatus == UserFollowQueueStatus.Queued ? 1 : 2)
                     .ThenBy(x => x.title).ThenBy(x => x.Id))//Main、作者队列、其它作品
                 {
                     bool complete = true;
@@ -448,7 +448,7 @@ namespace PictureSpider.Hitomi
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Fav, "0", "Fav"));
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Main, "0", "Main"));
             using var db = NewDbContext(true);
-            foreach (var user in db.Users.AsNoTracking().Where(x => x.queued).OrderBy(x => x.name).ToList())
+            foreach (var user in db.Users.AsNoTracking().Where(x => x.followStatus == UserFollowQueueStatus.Queued).OrderBy(x => x.name).ToList())
                 ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.User, user.name, user.name));
             return ret;
         }
@@ -463,7 +463,7 @@ namespace PictureSpider.Hitomi
                                      .Include(x => x.illusts)
                                  where illustGroup.fetched
                                     && !illustGroup.isCollection
-                                    && illustGroup.user.followed
+                                    && illustGroup.user.followStatus == UserFollowQueueStatus.Followed
                                     && illustGroup.readed == false
                                     && illustGroup.fav == false
                                  select illustGroup).ToList();
@@ -628,14 +628,14 @@ namespace PictureSpider.Hitomi
             // 增加延迟看能不能解决fetch失败的问题
             foreach (var illustGroup in (from illustGroup in database.IllustGroups
                                              .Include(x => x.illusts)
-                                         where illustGroup.fetched == false && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                         where illustGroup.fetched == false && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                             && illustGroup.languageCheckState != LanguageCheckState.Excluded
                                          select illustGroup).ToList())
             {
                 await FetchIllustGroupById(illustGroup);
             }
             foreach (var user in (from user in database.Users
-                                  where user.followed == true || user.queued == true
+                                  where user.followStatus != UserFollowQueueStatus.None
                                   select user).ToList())
             {
                 await FetchIllustGroupListByUser(user);
@@ -748,7 +748,7 @@ namespace PictureSpider.Hitomi
                         };
                         database.Users.Add(user);
                     }
-                    user.FollowQueueStatus = (UserFollowQueueStatus)operation.Value;
+                    user.followStatus = (UserFollowQueueStatus)operation.Value;
                     return;
             }
             await base.ApplyPendingUiOperation(operation);
@@ -874,7 +874,7 @@ namespace PictureSpider.Hitomi
             using (var db = NewDbContext(true))
             {
                 var user = db.Users.AsNoTracking().Where(x => x.name == id).FirstOrDefault();
-                if (user is not null && (user.followed || user.queued))
+                if (user is not null && user.followStatus != UserFollowQueueStatus.None)
                     return true;
             }
             await QueuePendingUiOperation(new PendingUiOperation

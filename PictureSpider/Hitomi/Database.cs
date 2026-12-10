@@ -28,6 +28,7 @@ namespace PictureSpider.Hitomi
                 .WithMany(e => e.illusts)
                 .OnDelete(DeleteBehavior.Cascade);
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<User>().Property(x => x.followStatus).HasDefaultValue(UserFollowQueueStatus.None);
             modelBuilder.Entity<IllustGroup>().Property(x => x.downloadStatus)
                 .HasConversion<string>().HasDefaultValue(DownloadStatus.Downloading);
             modelBuilder.Entity<IllustGroup>().Property(x => x.languageCheckState)

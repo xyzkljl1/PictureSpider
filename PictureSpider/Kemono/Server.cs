@@ -531,7 +531,7 @@ namespace PictureSpider.Kemono
                             user.displayText = user.displayId = id;
                             database.Users.Add(user);
                         }
-                        user.FollowQueueStatus = (UserFollowQueueStatus)operation.Value;
+                        user.followStatus = (UserFollowQueueStatus)operation.Value;
                         return;
                     }
             }
@@ -809,7 +809,7 @@ namespace PictureSpider.Kemono
                 var illustGroups = (from illustGroup in database.WorkGroups
                                     where illustGroup.fetched == true
                                            && (illustGroup.fav || !illustGroup.readed)
-                                           && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                           && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                     select illustGroup).ToList();
                 var tmp = downloadQueue.Count;
                 foreach (var workGroup in illustGroups)//对收藏或未读的作品
@@ -900,7 +900,7 @@ namespace PictureSpider.Kemono
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Fav, "0", "Fav"));
             ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.Main, "0", "Main"));
             using var db = NewDbContext(true);
-            foreach (var user in db.Users.AsNoTracking().Where(x => x.queued).ToList())
+            foreach (var user in db.Users.AsNoTracking().Where(x => x.followStatus == UserFollowQueueStatus.Queued).ToList())
                 ret.Add(new ExplorerQueue(ExplorerQueue.QueueType.User, $"{user.service}/{user.id}", user.displayId));
             return ret;
         }
@@ -918,7 +918,7 @@ namespace PictureSpider.Kemono
                                         .Include(x => x.works)
                                         .Include(x => x.externalWorks)
                                     where illustGroup.fetched && illustGroup.readed == false && illustGroup.fav == false
-                                       && illustGroup.user.followed
+                                       && illustGroup.user.followStatus == UserFollowQueueStatus.Followed
                                     select illustGroup).ToList();
                 foreach (var illustGroup in illustGroups)
                 {
@@ -978,12 +978,12 @@ namespace PictureSpider.Kemono
             //加上ToList令查询完成后再执行循环
             //获取follow/queue作者的作品
             foreach (var user in (from user in database.Users
-                                  where user.followed == true || user.queued == true
+                                  where user.followStatus != UserFollowQueueStatus.None
                                   select user).ToList())
                 await FetchWorkGroupListByUser(user);
             Log("Fetch User Done");
             foreach (var illustGroup in (from illustGroup in database.WorkGroups
-                                         where illustGroup.fetched == false && (illustGroup.user.followed == true || illustGroup.user.queued == true)
+                                         where illustGroup.fetched == false && illustGroup.user.followStatus != UserFollowQueueStatus.None
                                          select illustGroup).ToList())
                 await FetchWorkGroup(illustGroup);
             Log("Fetch Groups Done");
@@ -993,7 +993,7 @@ namespace PictureSpider.Kemono
             using (var db = NewDbContext(true))
             {
                 var user = db.Users.AsNoTracking().Where(x => x.id == id && x.service == service).FirstOrDefault();
-                if (user is not null && (user.followed || user.queued))
+                if (user is not null && user.followStatus != UserFollowQueueStatus.None)
                     return;
             }
             await QueuePendingUiOperation(new PendingUiOperation

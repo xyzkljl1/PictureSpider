@@ -59,9 +59,9 @@ namespace PictureSpider
             {
                 nameLabel.Text = string.IsNullOrEmpty(user.ModuleAbbreviation)
                     ? user.displayText : $"[{user.ModuleAbbreviation}] {user.displayText}";
-                if (user.followed)
+                if (user.followStatus == UserFollowQueueStatus.Followed)
                     followCheckBox.CheckState = CheckState.Checked;
-                else if (user.queued)
+                else if (user.followStatus == UserFollowQueueStatus.Queued)
                     followCheckBox.CheckState = CheckState.Indeterminate;
                 else
                     followCheckBox.CheckState = CheckState.Unchecked;
@@ -84,8 +84,12 @@ namespace PictureSpider
             followCheckBox.Text = CheckState2Text[followCheckBox.CheckState];
             if(user!=null)
             {
-                user.followed = followCheckBox.CheckState == CheckState.Checked;
-                user.queued = followCheckBox.CheckState == CheckState.Indeterminate;
+                user.followStatus = followCheckBox.CheckState switch
+                {
+                    CheckState.Checked => UserFollowQueueStatus.Followed,
+                    CheckState.Indeterminate => UserFollowQueueStatus.Queued,
+                    _ => UserFollowQueueStatus.None
+                };
             }
             await server.SetUserFollowOrQueue(user);
             AuthorModified?.Invoke(this, EventArgs.Empty);

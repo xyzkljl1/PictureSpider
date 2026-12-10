@@ -126,5 +126,11 @@ namespace PictureSpider
         public DbSet<WorkType> Works { get; set; }
         public DbSet<WorkGroupType> WorkGroups { get; set; }
         public DbSet<UserType> Users { get; set; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<UserType>().Property(x => x.followStatus).HasDefaultValue(UserFollowQueueStatus.None);
+        }
     }
 }

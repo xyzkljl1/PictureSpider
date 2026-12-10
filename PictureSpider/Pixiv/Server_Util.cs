@@ -177,7 +177,7 @@ namespace PictureSpider.Pixiv
             var tmp=await RequestUserNameAsyncAlter(user.userId);
             if (tmp != null)
                 userName = tmp;
-            return new User(user.userId, userName, false,false);
+            return new User(user.userId, userName);
         }
         public async Task<int> RequestFollowedUserCount()
         {

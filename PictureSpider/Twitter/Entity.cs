@@ -47,15 +47,13 @@ namespace PictureSpider.Twitter
 
         public User() { }
 
-        public User(string _id, string _name, string _nick_name, bool _followed = false, bool _queued = false)
+        public User(string _id, string _name, string _nick_name)
         {
             displayId = id = _id;
             displayText = name = _name;
             nick_name = _nick_name;
             search_latest_tweet_id = "0";
             api_latest_tweet_id = "0";
-            followed = _followed;
-            queued = _queued;
         }
 
         public void InitDisplayText()

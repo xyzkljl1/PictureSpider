@@ -21,6 +21,7 @@ namespace PictureSpider.Pawchive
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<User>().Property(x => x.followStatus).HasDefaultValue(UserFollowQueueStatus.None);
             modelBuilder.Entity<ExternalWork>().Property(x => x.type).HasConversion<string>();
             modelBuilder.Entity<User>().Property(x => x.downloadCover).HasDefaultValue(true);
             modelBuilder.Entity<User>().Property(x => x.downloadAttachmentArchiveImages).HasDefaultValue(false);

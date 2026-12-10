@@ -427,13 +427,13 @@ namespace PictureSpider.Pixiv
                             LogError($"Invalid pending target key: {operation.Id}");
                             return;
                         }
-                        var user = database.GetUserByIdSync(id) ?? new User(id, "", false, false);
+                        var user = database.GetUserByIdSync(id) ?? new User(id, "");
                         if (!Enum.IsDefined(typeof(UserFollowQueueStatus), operation.Value))
                         {
                             LogError($"Invalid pending user status: {operation.Id}");
                             return;
                         }
-                        user.FollowQueueStatus = (UserFollowQueueStatus)operation.Value;
+                        user.followStatus = (UserFollowQueueStatus)operation.Value;
                         await database.UpdateUser(user);
                         break;
                     }
@@ -769,7 +769,7 @@ namespace PictureSpider.Pixiv
                 .Select(x => new { x.Queue, x.NicheRQueue }).SingleAsync();
             var id_list = (queues.Queue + " " + queues.NicheRQueue).Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Select(int.Parse).ToHashSet();
-            var userIds = database.Users.Where(x => x.followed || x.queued).Select(x => x.userId);
+            var userIds = database.Users.Where(x => x.followStatus != UserFollowQueueStatus.None).Select(x => x.userId);
             (await database.Illusts.Where(x => userIds.Contains(x.userId)).Select(x => x.id).ToListAsync()).ForEach(id => id_list.Add(id));
             await DownloadIllusts(id_list, -1);
         }
@@ -1370,7 +1370,7 @@ namespace PictureSpider.Pixiv
             using (var db = NewDbContext(true))
             {
                 var user = await db.Users.FirstOrDefaultAsync(x => x.userId == id);
-                if (user is not null && (user.followed || user.queued))
+                if (user is not null && user.followStatus != UserFollowQueueStatus.None)
                     return true;
             }
             await QueuePendingUiOperation(new PendingUiOperation

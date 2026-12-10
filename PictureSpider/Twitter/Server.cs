@@ -161,7 +161,7 @@ namespace PictureSpider.Twitter
                     return;
                 }
                 if (user is not null)
-                    user.FollowQueueStatus = (UserFollowQueueStatus)operation.Value;
+                    user.followStatus = (UserFollowQueueStatus)operation.Value;
                 return;
             }
             await base.ApplyPendingUiOperation(operation);
@@ -394,8 +394,7 @@ namespace PictureSpider.Twitter
             var existingByName = await database.Users.FirstOrDefaultAsync(x => x.name == remoteUser.name);
             if (existing is null && existingByName is not null && existingByName.id.StartsWith("name:", StringComparison.Ordinal))
             {
-                remoteUser.followed = existingByName.followed;
-                remoteUser.queued = existingByName.queued;
+                remoteUser.followStatus = existingByName.followStatus;
                 remoteUser.api_latest_tweet_id = existingByName.api_latest_tweet_id;
                 remoteUser.search_latest_tweet_id = existingByName.search_latest_tweet_id;
                 remoteUser.AuthorStorageName = existingByName.AuthorStorageName;

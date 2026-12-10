@@ -36,43 +36,13 @@ namespace PictureSpider
         [MaxLength(128)]
         [DefaultValue("")]
         public virtual string displayText { get; set; }//显示在UI上的队列名
-        [Required]
-        [DefaultValue(false)]
-        public bool followed { get; set; } = false;
-        [Required]
-        [DefaultValue(false)]
-        public bool queued { get; set; } = false;
-        [NotMapped]
-        public UserFollowQueueStatus FollowQueueStatus
+        private UserFollowQueueStatus _followStatus;
+        [Column(TypeName = "enum('None','Queued','Followed')")]
+        public UserFollowQueueStatus followStatus
         {
-            get
-            {
-                if (followed)
-                    return UserFollowQueueStatus.Followed;
-                if (queued)
-                    return UserFollowQueueStatus.Queued;
-                return UserFollowQueueStatus.None;
-            }
-            set
-            {
-                switch (value)
-                {
-                    case UserFollowQueueStatus.Followed:
-                        followed = true;
-                        queued = false;
-                        break;
-                    case UserFollowQueueStatus.Queued:
-                        followed = false;
-                        queued = true;
-                        break;
-                    case UserFollowQueueStatus.None:
-                        followed = false;
-                        queued = false;
-                        break;
-                    default:
-                        throw new InvalidOperationException($"Invalid user follow queue status: {value}.");
-                }
-            }
+            get => _followStatus;
+            set => _followStatus = Enum.IsDefined(value) ? value
+                : throw new InvalidOperationException($"Invalid user follow queue status: {value}.");
         }
     }
 

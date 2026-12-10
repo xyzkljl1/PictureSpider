@@ -36,7 +36,7 @@ namespace PictureSpider
             {
                 Kind = PendingUiOperationKind.SetUserFollowOrQueue,
                 TargetKey = userEx.DbKey,
-                Value = (int)userEx.FollowQueueStatus
+                Value = (int)userEx.followStatus
             });
         }
         protected override Task SetReaded(ExplorerFileBase file)

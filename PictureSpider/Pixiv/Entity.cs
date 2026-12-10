@@ -66,20 +66,17 @@ namespace PictureSpider.Pixiv
         [MaxLength(128)]
         public string AuthorStorageName { get; set; }
         public User() { }
-        public User(int _id,string _name,Boolean _f, Boolean _q, Boolean _invalid = false)
+        public User(int _id,string _name,Boolean _invalid = false)
         {
             userId = _id;
             userName = _name;
             invalid = _invalid;
-            base.followed = _f;
-            base.queued = _q;
         }
         public User(JObject json)
         {
             userId = json.Value<int>("userId");
             userName = json.Value<string>("userName");
-            base.followed = json.Value<Boolean>("following");
-            base.queued = false;
+            followStatus = json.Value<Boolean>("following") ? UserFollowQueueStatus.Followed : UserFollowQueueStatus.None;
         }
     }
     [Table("illust")]

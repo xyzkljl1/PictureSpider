@@ -26,6 +26,7 @@ namespace PictureSpider.Pixiv
         }
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            modelBuilder.Entity<User>().Property(x => x.followStatus).HasDefaultValue(UserFollowQueueStatus.None);
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.Kind).HasConversion<string>()
                 .HasColumnType("enum('SetReaded','SetBookmarked','SetPageExcluded','SetUserFollowOrQueue','AddQueuedUser','SetTagStatus','SetLoginInfo','ResetPageExclusions')");
             modelBuilder.Entity<PendingUiOperation>().Property(x => x.Cookie).HasColumnType("text");
@@ -149,20 +150,20 @@ namespace PictureSpider.Pixiv
         }
         public async Task<List<User>> GetFollowedUser(bool followed = true, bool validOnly = false)
         {
-            return await Users.Where(x => x.followed == followed && (!validOnly || !x.invalid)).ToListAsync();
+            return await Users.Where(x => (x.followStatus == UserFollowQueueStatus.Followed) == followed && (!validOnly || !x.invalid)).ToListAsync();
         }
         public async Task<List<User>> GetQueuedUser(bool validOnly = false)
         {
-            return await Users.Where(x => x.queued && (!validOnly || !x.invalid)).ToListAsync();
+            return await Users.Where(x => x.followStatus == UserFollowQueueStatus.Queued && (!validOnly || !x.invalid)).ToListAsync();
         }
         public async Task<List<User>> GetUnFollowedUserNeedUpdate(DateTime time)
         {
-            return await Users.Where(x => !x.followed && !x.queued && !x.invalid
+            return await Users.Where(x => x.followStatus == UserFollowQueueStatus.None && !x.invalid
                 && (x.userName == "" || EF.Property<DateTime>(x, "updateTime") < time)).ToListAsync();
         }
         public async Task<List<User>> GetQueuedOrFollowedUserStatusUpdateBatch(int count)
         {
-            return await Users.Where(x => (x.followed || x.queued) && !x.invalid)
+            return await Users.Where(x => x.followStatus != UserFollowQueueStatus.None && !x.invalid)
                 .OrderBy(x => EF.Property<DateTime>(x, "updateTime")).Take(count).ToListAsync();
         }
         public async Task UpdateTagStatus(string tag, TagStatus followed)
@@ -207,16 +208,15 @@ namespace PictureSpider.Pixiv
                 try
                 {
                     int affected = 0;
-                    using(var cmd = new MySqlCommand("update user set followed=false"))
-                        base.Database.ExecuteSqlRaw(cmd.CommandText, cmd.Parameters.Cast<object>());
+                    Users.Where(x => x.followStatus == UserFollowQueueStatus.Followed)
+                        .ExecuteUpdate(setters => setters.SetProperty(x => x.followStatus, UserFollowQueueStatus.None));
                     foreach (var user in data)
                     {
-                        string cmdText = "insert into user(userId,userName,followed,queued,updateTime) values(@0,@1,@2,@3,NOW()) on duplicate key update userName=@1,followed=@2,queued=@3,updateTime=NOW(),`invalid`=false;\n";
+                        string cmdText = "insert into user(userId,userName,followStatus,updateTime) values(@0,@1,@2,NOW()) on duplicate key update userName=@1,followStatus=@2,updateTime=NOW(),`invalid`=false;\n";
                         var cmd = new MySqlCommand(cmdText);
                         cmd.Parameters.AddWithValue("@0", user.userId);
                         cmd.Parameters.AddWithValue("@1", user.userName);
-                        cmd.Parameters.AddWithValue("@2", user.followed);
-                        cmd.Parameters.AddWithValue("@3", user.queued);
+                        cmd.Parameters.AddWithValue("@2", user.followStatus.ToString());
                         affected += base.Database.ExecuteSqlRaw(cmd.CommandText, cmd.Parameters.Cast<object>());
                     }
                     ts.Commit();
@@ -239,7 +239,7 @@ namespace PictureSpider.Pixiv
                     int affected = 0;
                     foreach (var user in data)
                     {
-                        string cmdText = "insert into user(userId,userName,followed,queued,updateTime,`invalid`) values(@0,@1,false,false,NOW(),@2) on duplicate key update userId=@0,userName=@1,updateTime=NOW(),`invalid`=@2;\n";
+                        string cmdText = "insert into user(userId,userName,updateTime,`invalid`) values(@0,@1,NOW(),@2) on duplicate key update userId=@0,userName=@1,updateTime=NOW(),`invalid`=@2;\n";
                         var cmd = new MySqlCommand(cmdText);
                         cmd.Parameters.AddWithValue("@0", user.userId);
                         cmd.Parameters.AddWithValue("@1", user.userName);
@@ -259,12 +259,11 @@ namespace PictureSpider.Pixiv
         }
         public async Task UpdateUser(User user)
         {
-            await StandardNoneQuery("insert into user(userId,userName,followed,queued,updateTime) values(@0,@1,@2,@3,NOW()) on duplicate key update userName=@1,followed=@2,queued=@3,updateTime=NOW();\n"
+            await StandardNoneQuery("insert into user(userId,userName,followStatus,updateTime) values(@0,@1,@2,NOW()) on duplicate key update userName=@1,followStatus=@2,updateTime=NOW();\n"
                 , (cmd) => {
                     cmd.Parameters.AddWithValue("@0", user.userId);
                     cmd.Parameters.AddWithValue("@1", user.userName);
-                    cmd.Parameters.AddWithValue("@2", user.followed);
-                    cmd.Parameters.AddWithValue("@3", user.queued);
+                    cmd.Parameters.AddWithValue("@2", user.followStatus.ToString());
                 });
         }
         /*插入或更新illust

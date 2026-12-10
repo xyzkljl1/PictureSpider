@@ -95,13 +95,13 @@ namespace PictureSpider
             //加上ToList令查询完成后再执行循环
             //获取follow/queue作者的作品
             foreach (var user in (from user in database.Users
-                                  where user.followed == true || user.queued == true
+                                  where user.followStatus != UserFollowQueueStatus.None
                                   select user).ToList())
                 await FetchworkGroupListByUser(user);
             Log("Fetch User Done");
             // fetch workgroup
             foreach (var workGroup in (from workGroup in database.WorkGroups
-                                       where workGroup.fetched == false && (workGroup.user.followed == true || workGroup.user.queued == true)
+                                       where workGroup.fetched == false && workGroup.user.followStatus != UserFollowQueueStatus.None
                                        select workGroup).ToList())
                 await FetchWorkGroup(workGroup);
         }
@@ -110,7 +110,7 @@ namespace PictureSpider
             var workGroups = (from workGroup in database.WorkGroups
                               where workGroup.fetched == true
                                       && (workGroup.fav || !workGroup.readed)
-                                      && (workGroup.user.followed == true || workGroup.user.queued == true)
+                                      && workGroup.user.followStatus != UserFollowQueueStatus.None
                               select workGroup).ToList();
             var tmp = downloadQueue.Count;
             foreach (var workGroup in workGroups)//如果收藏或未读的作品
@@ -250,9 +250,9 @@ namespace PictureSpider
                 user.displayText = user.displayId = user.name = name;
                 database.Users.Add(user);
             }
-            if (user.followed || user.queued)
+            if (user.followStatus != UserFollowQueueStatus.None)
                 return true;
-            user.queued = true;
+            user.followStatus = UserFollowQueueStatus.Queued;
             await database.SaveChangesAsync();
             return true;
         }
