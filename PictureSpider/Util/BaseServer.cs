@@ -36,6 +36,7 @@ namespace PictureSpider
         private string _logPrefix;
         //Init应当在构建之后，使用之前，在主线程(UI线程)中调用并等待完成
         public virtual Task Init() { return Task.CompletedTask; }
+        public int PendingDownloadCount { get; protected set; }
         //获得所有浏览队列的列表
 #pragma warning disable CS1998 // 异步方法缺少 "await" 运算符，将以同步方式运行
         public async virtual Task<List<ExplorerQueue>> GetExplorerQueues() { return new List<ExplorerQueue>();}

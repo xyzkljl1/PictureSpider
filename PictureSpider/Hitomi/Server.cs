@@ -113,6 +113,7 @@ namespace PictureSpider.Hitomi
                 //同时下载太多503，aria2c多线程下载时也会产生很多503
                 await ApplyPendingUiOperations();
                 await ProcessIllustDownloadQueue(downloadQueue, 32, forceRefreshUrl);
+                PendingDownloadCount = downloadQueue.Count;
                 forceRefreshUrl = !forceRefreshUrl;
             }, new TimeSpan(0,30, 0), enableScheduleTasks);
         }
@@ -199,6 +200,7 @@ namespace PictureSpider.Hitomi
                     illustGroup.downloadStatus = complete ? DownloadStatus.Downloaded : DownloadStatus.Downloading;
                 }
                 downloadQueue = downloadQueue.OrderBy(id => downloadOrder.GetValueOrDefault(id, int.MaxValue)).ToList();
+                PendingDownloadCount = downloadQueue.Count;
                 if (downloadQueue.Count > tmp)
                     Log($"Update Download Queue {tmp}=>{downloadQueue.Count}");
             }

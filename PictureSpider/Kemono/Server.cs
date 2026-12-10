@@ -839,6 +839,7 @@ namespace PictureSpider.Kemono
                                         downloadQueue.Add(key);
                     } 
                 }
+                PendingDownloadCount = downloadQueue.Count;
                 if (downloadQueue.Count > tmp)
                     Log($"Update Download Queue {tmp}=>{downloadQueue.Count}");
             }
@@ -1031,6 +1032,7 @@ namespace PictureSpider.Kemono
                     }
                     //同时下载太多503
                     await ProcessIllustDownloadQueue(downloadQueue, 40);
+                    PendingDownloadCount = downloadQueue.Count;
                 },
                 new TimeSpan(0, 30, 0),
                 enableScheduleTasks);

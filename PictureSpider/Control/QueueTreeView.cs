@@ -16,11 +16,13 @@ namespace PictureSpider
         private List<BaseServer> providers;
         private bool blockSignal = false;
         private int updateVersion;
+        private readonly Timer countTimer = new() { Interval = (int)TimeSpan.FromHours(1).TotalMilliseconds };
         public QueueTreeView()
         {
             HideSelection = false;
             ShowNodeToolTips = true;
             TabStop = false;
+            countTimer.Tick += (_, _) => RefreshDownloadCounts();
             BeforeSelect += (object sender, TreeViewCancelEventArgs e) =>
             {
                 if (e.Node.Tag is not QueueChangeEventArgs)
@@ -43,6 +45,33 @@ namespace PictureSpider
             providers = _providers;
             UpdateContent();
         }
+        private static string ModuleTitle(BaseServer provider)
+        {
+            var module = provider.GetType().Namespace.Split('.')[^1];
+            if (module == "LocalSingleFile")
+                module = "LSF";
+            else if (module == "Twitter")
+                module = "X";
+            int count = provider.PendingDownloadCount;
+            return count > 0 ? $"{module} ({count})" : module;
+        }
+        private void RefreshDownloadCounts()
+        {
+            for (int i = 0; i < providers.Count; i++)
+            {
+                if (Nodes[$"module/{i}"] is not TreeNode root)
+                    continue;
+                var title = ModuleTitle(providers[i]);
+                if (root.Text != title)
+                    root.Text = title;
+            }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                countTimer.Dispose();
+            base.Dispose(disposing);
+        }
         public async void UpdateContent()
         {
             int version = ++updateVersion;
@@ -55,12 +84,7 @@ namespace PictureSpider
                     return;
                 if (queues.Count == 0)
                     continue;
-                var module = providers[i].GetType().Namespace.Split('.')[^1];
-                if (module == "LocalSingleFile")
-                    module = "LSF";
-                else if (module == "Twitter")
-                    module = "X";
-                var root = new TreeNode(module) { Name = $"module/{i}" };
+                var root = new TreeNode(ModuleTitle(providers[i])) { Name = $"module/{i}" };
                 nodes.Add(root.Name, root);
                 foreach (var item in queues)
                 {
@@ -88,6 +112,9 @@ namespace PictureSpider
             blockSignal = true;
             try
             {
+                foreach (var root in roots)
+                    if (Nodes[root.Name] is TreeNode previous)
+                        root.Text = previous.Text;
                 Nodes.Clear();
                 Nodes.AddRange(roots.ToArray());
                 foreach (var key in expanded)
@@ -102,6 +129,11 @@ namespace PictureSpider
             {
                 blockSignal = false;
                 EndUpdate();
+            }
+            if (!countTimer.Enabled)
+            {
+                countTimer.Start();
+                RefreshDownloadCounts();
             }
         }
     }

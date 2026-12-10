@@ -457,6 +457,7 @@ namespace PictureSpider.Pixiv
                 await DownloadIllustsInExplorerQueue();
                 foreach (var id in await database.Illusts.Where(x => !x.readed && x.downloadStatus == DownloadStatus.Downloading).Select(x => x.id).ToListAsync())
                     illust_download_queue.Add(id);
+                PendingDownloadCount = illust_download_queue.Count;
             }
             await RunPendingAndScheduleLoop(
                 ApplyPendingUiOperations,
@@ -1115,6 +1116,7 @@ namespace PictureSpider.Pixiv
             int tmp = illust_download_queue.Count;
             var ret=await DownloadIllusts(illust_download_queue, count);
             ret.ForEach(id => illust_download_queue.Remove(id));
+            PendingDownloadCount = illust_download_queue.Count;
             Log($"Process Download Queue => {tmp}-{tmp - illust_download_queue.Count}");
         }
 

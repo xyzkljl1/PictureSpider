@@ -653,6 +653,7 @@ namespace PictureSpider.Pawchive
                 database.WorkGroups.RemoveRange(groups);
                 await database.SaveChangesAsync();
                 downloadQueue.RemoveAll(keys.Contains);
+                PendingDownloadCount = downloadQueue.Count;
                 Log($"Deleted missing post: {illustGroup.service}/{illustGroup.id}, {groups.Count} groups");
                 return;
             }
@@ -997,6 +998,7 @@ namespace PictureSpider.Pawchive
                     if (complete)
                         workGroup.downloadStatus = DownloadStatus.Downloaded;
                 }
+                PendingDownloadCount = downloadQueue.Count;
                 if (downloadQueue.Count > tmp)
                     Log($"Update Download Queue {tmp}=>{downloadQueue.Count}");
             }
@@ -1260,6 +1262,7 @@ namespace PictureSpider.Pawchive
                     }
                     //同时下载太多503
                     await ProcessIllustDownloadQueue(downloadQueue, 40);
+                    PendingDownloadCount = downloadQueue.Count;
                 },
                 new TimeSpan(0, 30, 0),
                 enableScheduleTasks);
