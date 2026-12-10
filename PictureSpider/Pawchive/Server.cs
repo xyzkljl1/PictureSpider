@@ -1211,8 +1211,13 @@ namespace PictureSpider.Pawchive
                                 group.downloadStatus = DownloadStatus.Skip;
                             }
                             else
+                            {
+                                if (user.downloadAttachmentArchiveImages && user.postVersionRule == PostVersionRule.ArchiveLanguageSuffix)
+                                    foreach (var work in PostDownloadPolicy.GetSkippedLanguageArchives(group.works))
+                                        work.excluded = true;
                                 group.downloadStatus = group.GetShouldDownloadWorks().Any()
                                     ? DownloadStatus.Downloading : DownloadStatus.Skip;
+                            }
                         }
                 }
                 await database.SaveChangesAsync();

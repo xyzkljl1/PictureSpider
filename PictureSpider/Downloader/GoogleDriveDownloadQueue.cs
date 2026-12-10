@@ -198,9 +198,7 @@ namespace PictureSpider
                             etag = tag;
                     });
                 })));
-                var files = entries.Where(x => !x.IsDirectory).ToList();
-                if (files.Count == 0 || entries.Any(x => x.IsEncrypted)
-                    || files.Any(x => !Path.GetExtension(x.FullName).IsImage()))
+                if (!Pawchive.PostDownloadPolicy.IsImageOnlyArchive(entries))
                 {
                     Console.WriteLine($"[GoogleDrive] Skip ZIP containing no images, non-image files or encrypted entries: {url}");
                     return (true, false, etag);

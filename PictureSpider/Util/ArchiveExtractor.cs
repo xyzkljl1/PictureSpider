@@ -76,7 +76,8 @@ namespace PictureSpider
                     var entry = reader.Entry;
                     if (entry.IsDirectory)
                         continue;
-                    if (!IsAllowedFile(entry.Key))
+                    bool skipEntry = requireImagesOnly && string.Equals(Path.GetExtension(entry.Key), ".txt", StringComparison.OrdinalIgnoreCase);
+                    if (!IsAllowedFile(entry.Key) && !skipEntry)
                     {
                         if (requireImagesOnly)
                             throw new InvalidDataException("Image archive contains a non-image file.");
@@ -92,6 +93,8 @@ namespace PictureSpider
                     var destinationPath = GetSafeDestinationPath(stagingRoot, entry.Key);
                     if (!destinationPaths.Add(destinationPath))
                         throw new InvalidDataException("Archive contains duplicate destination paths.");
+                    if (skipEntry)
+                        continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
                     long written = 0;
                     using (var input = reader.OpenEntryStream())

@@ -237,7 +237,7 @@ namespace PictureSpider.Pawchive
             bool attachmentImages = user.downloadAttachmentImages && !(megaImages && !IsChild && HasMegaImageSource);
             var selected = works.Where(work =>
                 (user.downloadAttachmentVideos && work.Ext.IsVideo()) ||
-                (user.downloadAttachmentArchiveImages && work.Ext.IsZip()) ||
+                (user.downloadAttachmentArchiveImages && work.Ext.IsZip() && !work.excluded) ||
                 ((IsChild && !isNonImage
                     ? work.urlPath.StartsWith("Attachment/", StringComparison.Ordinal) ? user.downloadAttachmentArchiveImages
                         : user.DownloadsExternalArchiveImages
@@ -284,7 +284,7 @@ namespace PictureSpider.Pawchive
         public bool downloadAttachmentVideos { get; set; } = false;
         public bool downloadAttachmentImages { get; set; } = true;
         public bool downloadAttachmentArchiveImages { get; set; } = false;
-        [Column(TypeName = "enum('None','TitlePriority')")]
+        [Column(TypeName = "enum('None','TitlePriority','ArchiveLanguageSuffix')")]
         public PostVersionRule postVersionRule { get; set; } = PostVersionRule.None;
         public bool downloadCover { get; set; } = true;//控制封面抓取和下载；已有收藏保留
         public bool dowloadEmbed { get; set; } = false;//未实现

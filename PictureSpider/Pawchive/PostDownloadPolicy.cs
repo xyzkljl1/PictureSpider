@@ -12,7 +12,8 @@ namespace PictureSpider.Pawchive
     public enum PostVersionRule
     {
         None,
-        TitlePriority
+        TitlePriority,
+        ArchiveLanguageSuffix
     }
 
     public record PostVersionSelection(string Id, string BodyTitle, int? Priority, bool PassesVersionFilter);
@@ -109,6 +110,21 @@ namespace PictureSpider.Pawchive
             return result;
         }
 
+        public static HashSet<Work> GetSkippedLanguageArchives(IEnumerable<Work> works)
+        {
+            var versions = from work in works
+                           where work.Ext == ".zip"
+                           let name = Path.GetFileNameWithoutExtension(work.name)
+                           let split = name.LastIndexOf('_')
+                           where split > 0
+                           let language = name.Substring(split + 1).ToUpperInvariant()
+                           where language is "CN" or "EN" or "JP" or "KR"
+                           select new { work, title = name.Substring(0, split), language };
+            return versions.GroupBy(x => x.title, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Select(x => x.language).Distinct().Skip(1).Any())
+                .SelectMany(group => group.Where(x => x.language != "CN").Select(x => x.work)).ToHashSet();
+        }
+
         // 每个附件独立检查，不影响同帖的图片、视频或其它附件。
         public static async Task<(bool success, bool isImageArchive)> CheckImageArchive(string name, string urlPath,
             Func<string, string, CancellationToken, Task<(bool success, List<RemoteArchiveEntry> entries)>> readArchiveEntries,
@@ -133,7 +149,8 @@ namespace PictureSpider.Pawchive
         }
 
         internal static bool IsImageOnlyArchive(List<RemoteArchiveEntry> entries) =>
-            entries.Any(x => !x.IsDirectory) && entries.All(x => !x.IsEncrypted
-                && (x.IsDirectory || Path.GetExtension(x.FullName ?? "").IsImage()));
+            entries.Any(x => !x.IsDirectory && Path.GetExtension(x.FullName ?? "").IsImage()) && entries.All(x => !x.IsEncrypted
+                && (x.IsDirectory || Path.GetExtension(x.FullName ?? "").IsImage()
+                    || string.Equals(Path.GetExtension(x.FullName), ".txt", StringComparison.OrdinalIgnoreCase)));
     }
 }
