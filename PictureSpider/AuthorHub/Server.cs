@@ -217,6 +217,10 @@ namespace PictureSpider.AuthorHub
         {
             return GetSourceServer(file)?.SwitchBookmarkEach(file, page) ?? Task.CompletedTask;
         }
+        public override Task<bool> ResetPageExclusions(ExplorerFileBase file)
+        {
+            return GetSourceServer(file)?.ResetPageExclusions(file) ?? Task.FromResult(false);
+        }
         public override BaseUser GetUserById(string id, ExplorerFileBase file)
         {
             return GetSourceServer(file)?.GetUserById(id);

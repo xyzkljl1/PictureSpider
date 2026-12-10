@@ -40,6 +40,11 @@ namespace PictureSpider
         }
         public virtual bool isPageValid(int page) { return true; }
         public virtual void switchPageValid(int page) { }
+        internal virtual void ClearPageExclusion(int page)
+        {
+            if (!isPageValid(page))
+                switchPageValid(page);
+        }
     }
     public abstract class ExplorerFileBaseEx : ExplorerFileBase
     {

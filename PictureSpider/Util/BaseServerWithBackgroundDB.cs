@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -73,6 +74,33 @@ namespace PictureSpider
                 Value = excluded ? 1 : 0
             });
         }
+        public override async Task<bool> ResetPageExclusions(ExplorerFileBase file)
+        {
+            var pages = Enumerable.Range(0, file.pageCount()).Where(page => !file.isPageValid(page)).ToList();
+            if (pages.Count == 0)
+                return true;
+            var fileEx = (ExplorerFileBaseEx)file;
+            using var db = NewDbContext();
+            db.PendingUiOperations.AddRange(pages.Select(page => new PendingUiOperation
+            {
+                Kind = PendingUiOperationKind.SetPageExcluded,
+                TargetKey = fileEx.GetPageDbKey(page),
+                Value = 0
+            }));
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (Exception ex) when (ex is DbUpdateException or System.Data.Common.DbException)
+            {
+                LogError($"ResetPageExclusions {fileEx.DbKey}: {ex.GetBaseException().Message}");
+                return false;
+            }
+            foreach (int page in pages)
+                file.ClearPageExclusion(page);
+            return true;
+        }
+
         protected virtual TimeSpan PendingOperationInterval => TimeSpan.FromSeconds(5);
 
         protected async Task RunPendingAndScheduleLoop(Func<Task> runPendingStep,

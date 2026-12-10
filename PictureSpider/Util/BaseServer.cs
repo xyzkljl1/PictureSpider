@@ -103,6 +103,13 @@ namespace PictureSpider
             file.switchPageValid(page);
             return SetBookmarkEach(file, page);
         }
+        public virtual async Task<bool> ResetPageExclusions(ExplorerFileBase file)
+        {
+            for (int page = 0; page < file.pageCount(); page++)
+                if (!file.isPageValid(page))
+                    await SwitchBookmarkEach(file, page);
+            return true;
+        }
         protected virtual Task SetReaded(ExplorerFileBase file) { return Task.CompletedTask; }
         protected virtual Task SetBookmarked(ExplorerFileBase file) { return Task.CompletedTask; }
         protected virtual Task SetBookmarkEach(ExplorerFileBase file, int page) { return Task.CompletedTask; }

@@ -122,20 +122,21 @@ namespace PictureSpider
             int authorHeight = LogicalToDeviceUnits(32);
             int tagHeight = LogicalToDeviceUnits(100);
             //按两栏都显示时的原始列表高度计算，隐藏的空间全部留给描述栏。
-            float queueHeight = Math.Max(0, sidePanel.ClientSize.Height - sidePanel.GetRowHeights()[0]
+            var rows = sidePanel.GetRowHeights();
+            float queueHeight = Math.Max(0, sidePanel.ClientSize.Height - rows[0] - rows[1]
                 - authorHeight - tagHeight - LogicalToDeviceUnits(200)) * 0.8f;
             queueHeight = queueHeader.Height + (queueCollapsed ? 0 : queueHeight);
             if (!AuthorBox.Visible)
                 authorHeight = 0;
             if (!TagBox.Visible)
                 tagHeight = 0;
-            if (sidePanel.RowStyles[1].Height == queueHeight && sidePanel.RowStyles[2].Height == authorHeight
-                && sidePanel.RowStyles[3].Height == tagHeight)
+            if (sidePanel.RowStyles[2].Height == queueHeight && sidePanel.RowStyles[3].Height == authorHeight
+                && sidePanel.RowStyles[4].Height == tagHeight)
                 return;
             sidePanel.SuspendLayout();
-            sidePanel.RowStyles[1].Height = queueHeight;
-            sidePanel.RowStyles[2].Height = authorHeight;
-            sidePanel.RowStyles[3].Height = tagHeight;
+            sidePanel.RowStyles[2].Height = queueHeight;
+            sidePanel.RowStyles[3].Height = authorHeight;
+            sidePanel.RowStyles[4].Height = tagHeight;
             sidePanel.ResumeLayout();
         }
         private void OnClose(object sender, FormClosingEventArgs e)
@@ -235,7 +236,8 @@ namespace PictureSpider
             sidePanel.BackColor = System.Drawing.Color.Transparent;
             sidePanel.ColumnCount = 1;
             sidePanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100));
-            sidePanel.RowCount = 6;
+            sidePanel.RowCount = 7;
+            sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 0));
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 32));
@@ -243,12 +245,29 @@ namespace PictureSpider
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
             sidePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
             sidePanel.Controls.Add(this.QueueTools, 0, 0);
-            sidePanel.Controls.Add(queuePanel, 0, 1);
-            sidePanel.Controls.Add(this.AuthorBox, 0, 2);
-            sidePanel.Controls.Add(this.TagBox, 0, 3);
+            var moreSection = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
+            var moreHeader = new Button { Text = "▸ 更多操作", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var moreButtons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown, WrapContents = false, Visible = false, Margin = Padding.Empty };
+            var resetExclusions = new Button { Text = "清除本组单页排除", AutoSize = true, Enabled = false };
+            MainExplorer.CurrentFileChanged += (s, e) => resetExclusions.Enabled = MainExplorer.CurrentFile != null;
+            moreHeader.Click += (s, e) =>
+            {
+                moreButtons.Visible = !moreButtons.Visible;
+                moreHeader.Text = moreButtons.Visible ? "▾ 更多操作" : "▸ 更多操作";
+            };
+            resetExclusions.Click += async (s, e) => await MainExplorer.ResetCurrentPageExclusionsAsync();
+            moreButtons.Controls.Add(resetExclusions);
+            moreSection.Controls.Add(moreHeader);
+            moreSection.Controls.Add(moreButtons);
+            sidePanel.Controls.Add(moreSection, 0, 1);
+            sidePanel.Controls.Add(queuePanel, 0, 2);
+            sidePanel.Controls.Add(this.AuthorBox, 0, 3);
+            sidePanel.Controls.Add(this.TagBox, 0, 4);
             publishedLabel = new Label { AutoSize = true, Visible = false };
-            sidePanel.Controls.Add(publishedLabel, 0, 4);
-            sidePanel.Controls.Add(this.DescBrowser, 0, 5);
+            sidePanel.Controls.Add(publishedLabel, 0, 5);
+            sidePanel.Controls.Add(this.DescBrowser, 0, 6);
             sidePanel.Location = new System.Drawing.Point(12, 73);
             sidePanel.Margin = new System.Windows.Forms.Padding(0);
             sidePanel.Name = "sidePanel";

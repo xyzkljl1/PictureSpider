@@ -416,6 +416,9 @@ namespace PictureSpider
                     cache.preview = CreatePreview(cache.data, thumbnailSize);
                 lock (cacheLock)
                 {
+                    // 恢复操作可能在预载跳过排除页之后、发布空缓存之前完成。
+                    if (cache.data == null && eFile.isPageValid(i))
+                        return cache;
                     if (!cache_pool.TryAdd(path, cache))
                     {
                         cache.Dispose();
@@ -795,6 +798,35 @@ namespace PictureSpider
         }
         */ 
         //切换收藏状态，具体顺序由模块决定
+        public async Task ResetCurrentPageExclusionsAsync()
+        {
+            var file = CurrentFile;
+            if (file == null)
+                return;
+            var files = file_list;
+            if (!await server.ResetPageExclusions(file) || IsDisposed || Disposing || file_list != files)
+                return;
+            for (int page = 0; page < file.pageCount(); page++)
+            {
+                var path = file.FilePath(page);
+                lock (cacheLock)
+                {
+                    if (cache_pool.TryGetValue(path, out var cache)
+                        && (cache.data == null || cache.data.Tag is int tag && tag < 0)
+                        && cache_pool.TryRemove(path, out _))
+                    {
+                        if (cache == displayedCache)
+                        {
+                            Image = null;
+                            displayedCache = null;
+                        }
+                        cache.Dispose();
+                    }
+                }
+            }
+            if (CurrentFile == file || displayedCache == null && CurrentFile != null)
+                SlideTo(index, sub_index);
+        }
         public async void SwitchBookmarkStatus(object sender, MouseEventArgs args)
         {
             if (index < 0 || index >= file_list.Count)
