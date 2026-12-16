@@ -53,12 +53,12 @@ namespace PictureSpider.Manhuagui
         {
             while (true)
             {
-                await Task.Delay(new TimeSpan(24, 0, 0));
+                await Task.Delay(new TimeSpan(36, 0, 0));
                 var comics = await database.Comics
                     .Where(x => x.Fav)
                     .OrderBy(x => x.Id)
                     .ToListAsync();
-                int remainingChapters = 20;
+                int remainingChapters = 15;
                 foreach (var comic in comics)
                 {
                     remainingChapters -= await DownloadComic(comic.Id, remainingChapters);
@@ -154,7 +154,7 @@ namespace PictureSpider.Manhuagui
                 if (DateTime.UtcNow < requestsBlockedUntil)
                     return null;
                 // 页面、图片和备用域名请求共用间隔，响应读取完成后才允许下一次请求。
-                await Task.Delay(1000);
+                await Task.Delay(2000);
                 string error;
                 try
                 {
