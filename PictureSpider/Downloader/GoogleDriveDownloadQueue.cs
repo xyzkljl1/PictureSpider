@@ -179,11 +179,12 @@ namespace PictureSpider
                 var file = await RunPreflightRequest(() => RequestMetadataAsync(
                     $"/{Uri.EscapeDataString(fileId)}?fields=id,name,size&supportsAllDrives=true", fileId, resourceKey));
                 var length = file.Value<long?>("size");
-                if (file.Value<string>("id") != fileId || !String.Equals(Path.GetExtension(file.Value<string>("name")), ".zip", StringComparison.OrdinalIgnoreCase)
+                var extension = Path.GetExtension(file.Value<string>("name") ?? "").ToLowerInvariant();
+                if (file.Value<string>("id") != fileId || !extension.IsZip()
                     || length is null || length <= 0)
                     throw new InvalidDataException("Unsupported image ZIP metadata or archive size.");
                 EntityTagHeaderValue etag = null;
-                var entries = await Task.Run(() => Pawchive.HttpArchiveEntriesReader.ReadArchiveEntries(length.Value, ".zip", (from, to, _) => RunPreflightRequest(async () =>
+                var entries = await Task.Run(() => Pawchive.HttpArchiveEntriesReader.ReadArchiveEntries(length.Value, extension, (from, to, _) => RunPreflightRequest(async () =>
                 {
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
                     using var request = new HttpRequestMessage(HttpMethod.Get,

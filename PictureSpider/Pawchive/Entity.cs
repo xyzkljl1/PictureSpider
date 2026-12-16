@@ -258,7 +258,7 @@ namespace PictureSpider.Pawchive
             else if (user.dowloadExternalWorks != User.DownloadExternalWorkType.None)
                 selected = selected.Concat(user.dowloadExternalWorks is User.DownloadExternalWorkType.GoogleDriveImageZip
                     or User.DownloadExternalWorkType.GoogleDriveMediaZip
-                    ? externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.GoogleDrive && x.Ext == ".zip")
+                    ? externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.GoogleDrive && x.Ext.IsZip())
                     : externalWorks.Where(x => !x.IsMegaImage && !x.IsMegaFolderReference));
             return selected.Where(work => !fav || !work.excluded);
         }

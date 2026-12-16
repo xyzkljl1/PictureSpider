@@ -180,7 +180,7 @@ namespace PictureSpider.Pawchive
                         {
                             if (googleDriveZip)
                             {
-                                if (!String.Equals(Path.GetExtension(file.name), ".zip", StringComparison.OrdinalIgnoreCase))
+                                if (!Path.GetExtension(file.name).IsZip())
                                     continue;
                                 var check = await googleDriveDownloader.CheckZipAsync(file.url, PostDownloadPolicy.GetGoogleDriveZipFilter(mode));
                                 if (!check.success)
@@ -1416,7 +1416,7 @@ namespace PictureSpider.Pawchive
                         var mode = group.user.dowloadExternalWorks;
                         if (mode is User.DownloadExternalWorkType.GoogleDriveImageZip or User.DownloadExternalWorkType.GoogleDriveMediaZip)
                         {
-                            if (((ExternalWork)work).type != ExternalWork.ExternalWorkType.GoogleDrive || ext != ".zip")
+                            if (((ExternalWork)work).type != ExternalWork.ExternalWorkType.GoogleDrive || !ext.IsZip())
                             {
                                 ignore_illusts.Add(key);
                                 continue;
