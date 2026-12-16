@@ -96,10 +96,9 @@ namespace PictureSpider.Pawchive
             return Task.CompletedTask;
         }
         private static bool IsMegaFolderLink(string url) => url.StartsWith("https://mega.nz/folder/", StringComparison.Ordinal);
-        private static IEnumerable<string> GetPostLinks(string content, User.DownloadExternalWorkType mode)
+        private static bool IsIframelyLink(string url) => url.StartsWith("https://iframely.net/", StringComparison.Ordinal);
+        private static IEnumerable<string> GetPostLinks(string content)
         {
-            bool includeMega = mode != User.DownloadExternalWorkType.GoogleDriveImageZip;
-            bool megaImages = mode == User.DownloadExternalWorkType.MegaImages;
             var doc = new HtmlDocument();
             doc.LoadHtml(content ?? "");
             var seenMega = new HashSet<string>(StringComparer.Ordinal);
@@ -110,10 +109,8 @@ namespace PictureSpider.Pawchive
                     continue;
                 var url = HtmlEntity.DeEntitize(href.Value);
                 var isMegaLink = IsMegaFolderLink(url) || url.StartsWith("https://mega.nz/file/", StringComparison.Ordinal);
-                if (megaImages && !isMegaLink)
-                    continue;
                 var linkNode = anchor.ParentNode.Name == "strong" && anchor.ParentNode.ChildNodes.Count == 1 ? anchor.ParentNode : anchor;
-                if (includeMega && isMegaLink && !url.Contains('#') && linkNode.NextSibling is HtmlTextNode adjacentText)
+                if (isMegaLink && !url.Contains('#') && linkNode.NextSibling is HtmlTextNode adjacentText)
                 {
                     // 有些帖子把密钥放在链接外，后面还可能紧跟正文。
                     var key = Regex.Match(HtmlEntity.DeEntitize(adjacentText.Text),
@@ -121,11 +118,9 @@ namespace PictureSpider.Pawchive
                     if (key.Success)
                         url += key.Value;
                 }
-                if (!url.StartsWith("https://mega.nz/", StringComparison.Ordinal) || (includeMega && seenMega.Add(url)))
+                if (!url.StartsWith("https://mega.nz/", StringComparison.Ordinal) || seenMega.Add(url))
                     yield return url;
             }
-            if (!includeMega)
-                yield break;
 
             foreach (var node in doc.DocumentNode.Descendants().OfType<HtmlTextNode>())
             {
@@ -142,30 +137,41 @@ namespace PictureSpider.Pawchive
             var mode = workGroup.user.dowloadExternalWorks;
             bool googleDriveImageZip = mode == User.DownloadExternalWorkType.GoogleDriveImageZip;
             bool megaImages = mode == User.DownloadExternalWorkType.MegaImages;
-            var links = GetPostLinks(workGroup.desc, mode).ToList();
-            bool hasMegaImageSource = megaImages && links.Any(IsMegaFolderLink);
+            bool hasMegaImageSource = false;
             // 补录另一下载源时保留旧编号，避免同名文件覆盖已有外链文件。
             var index = (database.ExternalWorks.Where(x => (x.workGroup.id == workGroup.id || x.workGroup.parentId == workGroup.id)
                 && x.workGroup.user.service == workGroup.service && x.type != ExternalWork.ExternalWorkType.MegaFolderReference)
                 .Max(x => (int?)x.index) ?? 0) + 1;
-            foreach (var url in links)
+            // 先处理原有直链，避免中转请求失败时跳过同帖直链。
+            foreach (var postLink in GetPostLinks(workGroup.desc).OrderBy(IsIframelyLink))
             {
                 try
                 {
+                    var url = postLink;
+                    if (IsIframelyLink(postLink))
+                    {
+                        if (!Uri.TryCreate(postLink, UriKind.Absolute, out var frameUri))
+                            continue;
+                        var frame = new HtmlDocument();
+                        frame.LoadHtml(await httpClient.GetStringAsync(frameUri));
+                        var canonical = frame.DocumentNode.SelectSingleNode("//meta[@name='canonical']");
+                        url = HtmlEntity.DeEntitize(canonical?.GetAttributeValue("content", "") ?? "");
+                    }
                     var files = new List<(string id, string name, string url, long? size)>();
                     var type = ExternalWork.ExternalWorkType.Mega;
                     //包含一个mega文件夹
                     //patreon/user/3659577/post/117461502/revision/9878902
                     //<p><img src=\"/05/68/0568e59bd4bfdea28e3b3183046b81668dc841dfd5bcdc847612248a161138f2.webp\"></p><p>Hi guys!</p><p><a href=\"https://mega.nz/folder/CRR1FKwK#TvDSfT70WLo16AppXzIBtQ\" rel=\"noopener noreferrer\">DOWNLOAD</a>&nbsp;(Watermark-free)</p>
-                    if (IsMegaFolderLink(url))//Mega folder
+                    if ((megaImages || mode == User.DownloadExternalWorkType.ExternalVideos) && IsMegaFolderLink(url))//Mega folder
                     {
+                        hasMegaImageSource = megaImages;
                         var rootUri = new Uri(url);
                         foreach (var meganode in await mega.GetNodesFromLinkAsync(rootUri))//GetNodesFromLinkAsync是递归的
                             if (meganode.Type == NodeType.File && (megaImages
                                 ? meganode.Name.IsImage() : Path.GetExtension(meganode.Name).IsVideo()))
                                 files.Add((meganode.Id, meganode.Name, GetMegaLink(meganode, rootUri).AbsoluteUri, meganode.Size));
                     }
-                    else if (url.StartsWith("https://drive.google.com/"))
+                    else if ((googleDriveImageZip || mode == User.DownloadExternalWorkType.ExternalVideos) && url.StartsWith("https://drive.google.com/"))
                     {
                         type = ExternalWork.ExternalWorkType.GoogleDrive;
                         foreach (var file in await googleDriveDownloader.GetFilesAsync(url))
@@ -186,7 +192,7 @@ namespace PictureSpider.Pawchive
                     }
                     //单个mega文件 patreon/user/8693043/post/75248472
                     //<p><br></p><p>Dropbox</p><p><a href=\"https://www.dropbox.com/s/fzgnbgsrrxpohv0/55.Nilou%20%28audio%20update%29%202160p.mp4?dl=0\" rel=\"nofollow noopener\" target=\"_blank\">https://www.dropbox.com/s/fzgnbgsrrxpohv0/55.Nilou%20%28audio%20update%29%202160p.mp4?dl=0</a></p><p>MEGA</p><p><a href=\"https://mega.nz/file/YGI0jSzK#A-ZKPcngj9YkWDeo43JfK5o-rIh1Xniz0OSq08XMhU0\" rel=\"nofollow noopener\" target=\"_blank\">https://mega.nz/file/YGI0jSzK#A-ZKPcngj9YkWDeo43JfK5o-rIh1Xniz0OSq08XMhU0</a> </p>
-                    else if (url.StartsWith("https://mega.nz/file/"))
+                    else if ((megaImages || mode == User.DownloadExternalWorkType.ExternalVideos) && postLink.StartsWith("https://mega.nz/file/"))
                     {
                         var link = new Uri(url);
                         var node = await mega.GetNodeFromLinkAsync(link);
