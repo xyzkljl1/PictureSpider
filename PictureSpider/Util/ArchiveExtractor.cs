@@ -29,7 +29,7 @@ namespace PictureSpider
         };
 
         // flatFileName非空时，按原路径排序，以“页号_文件名.扩展名”平铺到目标目录。
-        public static async Task<(bool success, List<string> files)> ExtractFiles(string archivePath, string destinationDirectory,
+        public static async Task<(bool success, List<(string path, string directory)> files)> ExtractFiles(string archivePath, string destinationDirectory,
             IEnumerable<string> allowedExtensions, CancellationToken cancellationToken = default, string flatFileName = null,
             bool requireImagesOnly = false)
         {
@@ -47,7 +47,8 @@ namespace PictureSpider
                     throw new ArgumentException("Invalid flat file name.", nameof(flatFileName));
                 if (flatFileName == null && File.Exists(Path.Combine(destinationDirectory, CompleteMarker)))
                     return (true, Directory.GetFiles(destinationDirectory, "*",
-                        new EnumerationOptions { RecurseSubdirectories = true }).Where(IsAllowedFile).ToList());
+                        new EnumerationOptions { RecurseSubdirectories = true }).Where(IsAllowedFile)
+                        .Select(file => (file, Path.GetDirectoryName(Path.GetRelativePath(destinationDirectory, file)))).ToList());
                 if (!File.Exists(archivePath))
                     throw new FileNotFoundException("Archive file does not exist.", archivePath);
                 if (flatFileName == null && Directory.Exists(destinationDirectory))
@@ -122,22 +123,23 @@ namespace PictureSpider
                 if (flatFileName != null)
                 {
                     extractedFiles.Sort(StringComparer.OrdinalIgnoreCase);
-                    var targets = extractedFiles.Select((file, index) => GetSafeDestinationPath(destinationRoot,
-                        $"{index + 1}_{flatFileName}{Path.GetExtension(file)}")).ToList();
+                    var targets = extractedFiles.Select((file, index) => (
+                        path: GetSafeDestinationPath(destinationRoot, $"{index + 1}_{flatFileName}{Path.GetExtension(file)}"),
+                        directory: Path.GetDirectoryName(Path.GetRelativePath(stagingRoot, file)))).ToList();
                     Directory.CreateDirectory(destinationRoot);
                     for (int i = 0; i < extractedFiles.Count; i++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         // 重试使用相同的目标文件名，不依赖上次部分移动后的目录内容。
-                        File.Move(extractedFiles[i], targets[i], true);
+                        File.Move(extractedFiles[i], targets[i].path, true);
                     }
                     Directory.Delete(stagingRoot, true);
                     return (true, targets);
                 }
                 await File.WriteAllTextAsync(Path.Combine(stagingRoot, CompleteMarker), DateTime.UtcNow.ToString("O"), cancellationToken);
                 Directory.Move(stagingRoot, destinationRoot);
-                return (true, extractedFiles.Select(x =>
-                    Path.Combine(destinationRoot, Path.GetRelativePath(stagingRoot, x))).ToList());
+                return (true, extractedFiles.Select(x => Path.GetRelativePath(stagingRoot, x))
+                    .Select(file => (Path.Combine(destinationRoot, file), Path.GetDirectoryName(file))).ToList());
             }
             catch (Exception e)
             {

@@ -887,30 +887,33 @@ namespace PictureSpider.Pawchive
                     LogError($"Archive cleanup failed {GetDownloadQueueKey(work)}: {e.Message}");
                     return false;
                 }
-                var imageGroup = new WorkGroup
+                // 先按全包分配页号，与平铺文件名及图片唯一键保持一致。
+                var directories = files.Select((file, i) => (file, index: i + 1))
+                    .GroupBy(x => x.file.directory, StringComparer.OrdinalIgnoreCase);
+                foreach (var directory in directories)
                 {
-                    id = await database.GetNextChildId(),
-                    parent = parent,
-                    parentId = parent.id,
-                    PublishedAt = parent.PublishedAt,
-                    user = parent.user,
-                    title = $"{parent.title} [{Path.GetFileNameWithoutExtension(attachment?.name ?? external.name)}]",
-                    fetched = true,
-                    downloadStatus = DownloadStatus.Downloading
-                };
-                int index = 1;
-                foreach (var file in files)
-                {
-                    imageGroup.works.Add(new Work
+                    var imageGroup = new WorkGroup
                     {
-                        service = group.service,
-                        urlPath = $"{imageKeyPrefix}/{index}",
-                        name = archiveId + Path.GetExtension(file),
-                        index = index++,
-                        workGroup = imageGroup
-                    });
+                        id = await database.GetNextChildId(),
+                        parent = parent,
+                        parentId = parent.id,
+                        PublishedAt = parent.PublishedAt,
+                        user = parent.user,
+                        title = $"{parent.title} [{Path.GetFileNameWithoutExtension(attachment?.name ?? external.name)}]",
+                        fetched = true,
+                        downloadStatus = DownloadStatus.Downloading
+                    };
+                    foreach (var (file, index) in directory)
+                        imageGroup.works.Add(new Work
+                        {
+                            service = group.service,
+                            urlPath = $"{imageKeyPrefix}/{index}",
+                            name = archiveId + Path.GetExtension(file.path),
+                            index = index,
+                            workGroup = imageGroup
+                        });
+                    database.WorkGroups.Add(imageGroup);
                 }
-                database.WorkGroups.Add(imageGroup);
                 // 调用方将图片组、图片和压缩包下载完成标记在同一次SaveChanges中提交。
             }
             Log($"Extract archive: {group.service}/{parent.id} {files.Count} images");
