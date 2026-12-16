@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Web;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using PictureSpider.Pawchive;
 
 namespace PictureSpider
 {
@@ -42,9 +43,9 @@ namespace PictureSpider
         }
 
         public override Task<DownloadAddResult> Add(string url, string dir, string file_name)
-            => Add(url, dir, file_name, false);
+            => Add(url, dir, file_name, null);
 
-        public Task<DownloadAddResult> Add(string url, string dir, string file_name, bool requireImagesOnly)
+        public Task<DownloadAddResult> Add(string url, string dir, string file_name, Func<List<RemoteArchiveEntry>, bool> zipFilter)
         {
             try
             {
@@ -52,7 +53,7 @@ namespace PictureSpider
                 ArgumentException.ThrowIfNullOrWhiteSpace(file_name);
                 var path = Path.GetFullPath(Path.Combine(dir, file_name));
                 lock (downloading)
-                    downloading.Add(DownloadTask(fileId, path, resourceKey, requireImagesOnly));
+                    downloading.Add(DownloadTask(fileId, path, resourceKey, zipFilter));
                 return Task.FromResult(DownloadAddResult.Added);
             }
             catch (Exception e)
@@ -168,7 +169,8 @@ namespace PictureSpider
             return await request.ConfigureAwait(false);
         }
 
-        public async Task<(bool success, bool imagesOnly, EntityTagHeaderValue etag)> CheckImageZipAsync(string url)
+        public async Task<(bool success, bool accepted, EntityTagHeaderValue etag)> CheckZipAsync(string url,
+            Func<List<RemoteArchiveEntry>, bool> zipFilter)
         {
             string error;
             try
@@ -198,9 +200,12 @@ namespace PictureSpider
                             etag = tag;
                     });
                 })));
-                if (!Pawchive.PostDownloadPolicy.IsImageOnlyArchive(entries))
+                if (!zipFilter(entries))
                 {
-                    Console.WriteLine($"[GoogleDrive] Skip ZIP containing no images, non-image files or encrypted entries: {url}");
+                    if (zipFilter == PostDownloadPolicy.IsMediaArchive)
+                        Console.WriteLine($"[GoogleDrive] Skip ZIP containing no images or videos, or encrypted entries: {url}");
+                    else
+                        Console.WriteLine($"[GoogleDrive] Skip ZIP containing no images, non-image files or encrypted entries: {url}");
                     return (true, false, etag);
                 }
                 if (length > ArchiveExtractor.MaxArchiveBytes)
@@ -271,7 +276,7 @@ namespace PictureSpider
             }
         }
 
-        private async Task DownloadTask(string fileId, string path, string resourceKey, bool requireImagesOnly)
+        private async Task DownloadTask(string fileId, string path, string resourceKey, Func<List<RemoteArchiveEntry>, bool> zipFilter)
         {
             await downloadLock.WaitAsync().ConfigureAwait(false);
             try
@@ -279,7 +284,7 @@ namespace PictureSpider
                 if (File.Exists(path))
                     return;
                 using var timeout = new CancellationTokenSource(TimeSpan.FromHours(1));
-                await DownloadAsync(fileId, path, resourceKey, timeout.Token, requireImagesOnly).ConfigureAwait(false);
+                await DownloadAsync(fileId, path, resourceKey, timeout.Token, zipFilter).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -293,16 +298,17 @@ namespace PictureSpider
         }
 
         // https://developers.google.com/workspace/drive/api/guides/manage-downloads
-        private async Task DownloadAsync(string fileId, string path, string resourceKey, CancellationToken cancellationToken, bool requireImagesOnly)
+        private async Task DownloadAsync(string fileId, string path, string resourceKey, CancellationToken cancellationToken,
+            Func<List<RemoteArchiveEntry>, bool> zipFilter)
         {
             EntityTagHeaderValue etag = null;
-            if (requireImagesOnly)
+            if (zipFilter != null)
             {
                 var url = $"https://drive.google.com/file/d/{fileId}/view";
                 if (!String.IsNullOrWhiteSpace(resourceKey))
                     url += "?resourcekey=" + Uri.EscapeDataString(resourceKey);
-                var check = await CheckImageZipAsync(url).ConfigureAwait(false);
-                if (!check.success || !check.imagesOnly)
+                var check = await CheckZipAsync(url, zipFilter).ConfigureAwait(false);
+                if (!check.success || !check.accepted)
                     return;
                 etag = check.etag;
             }

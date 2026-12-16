@@ -148,8 +148,17 @@ namespace PictureSpider.Pawchive
             {
                 var group = workGroup.ParentGroup;
                 if(Ext.IsVideo())//目前客户端不能浏览视频，所以尽量放在同一级目录以便使用外部目录浏览
-                    return $"{group.user.id}_{Util.ReplaceInvalidCharInFilenameWithReturnValue(group.user.displayText)}/{service}_{group.id}_{index}_{Path.GetFileName(name)}";
+                    return TmpVideoSubPath + Path.GetFileName(name);
                 return $"{service}/{group.user.id}/{group.id}/{index}_{Path.GetFileName(name)}";
+            }
+        }
+        // 直链视频和包内视频共用的相对路径前缀，文件名由调用处追加。
+        internal string TmpVideoSubPath
+        {
+            get
+            {
+                var group = workGroup.ParentGroup;
+                return $"{group.user.id}_{Util.ReplaceInvalidCharInFilenameWithReturnValue(group.user.displayText)}/{service}_{group.id}_{index}_";
             }
         }
         [NotMapped]
@@ -247,7 +256,8 @@ namespace PictureSpider.Pawchive
                 selected = selected.Concat(externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.Mega
                     && (x.Ext.IsImageExt() || x.Ext.IsZip()) && x.url != null));
             else if (user.dowloadExternalWorks != User.DownloadExternalWorkType.None)
-                selected = selected.Concat(user.dowloadExternalWorks == User.DownloadExternalWorkType.GoogleDriveImageZip
+                selected = selected.Concat(user.dowloadExternalWorks is User.DownloadExternalWorkType.GoogleDriveImageZip
+                    or User.DownloadExternalWorkType.GoogleDriveMediaZip
                     ? externalWorks.Where(x => x.type == ExternalWork.ExternalWorkType.GoogleDrive && x.Ext == ".zip")
                     : externalWorks.Where(x => !x.IsMegaImage && !x.IsMegaFolderReference));
             return selected.Where(work => !fav || !work.excluded);
@@ -266,6 +276,7 @@ namespace PictureSpider.Pawchive
             KeyZipMega=2,
             GoogleDriveImageZip=3,
             MegaImages,
+            GoogleDriveMediaZip,
         }
         //注意此id为原网站id，不保证不同service无重复，也不能保证在int范围内
         //必须id+service才能确定一个作者,group和illust同理
@@ -279,7 +290,8 @@ namespace PictureSpider.Pawchive
         public DownloadExternalWorkType dowloadExternalWorks { get; set; } = DownloadExternalWorkType.None;
         [NotMapped]
         public bool DownloadsExternalArchiveImages => dowloadExternalWorks is DownloadExternalWorkType.KeyZipMega
-            or DownloadExternalWorkType.GoogleDriveImageZip or DownloadExternalWorkType.MegaImages;
+            or DownloadExternalWorkType.GoogleDriveImageZip or DownloadExternalWorkType.GoogleDriveMediaZip
+            or DownloadExternalWorkType.MegaImages;
         //public bool dowloadCover { get; set; } = false;
         public bool downloadAttachmentVideos { get; set; } = false;
         public bool downloadAttachmentImages { get; set; } = true;

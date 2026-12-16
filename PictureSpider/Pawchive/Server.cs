@@ -96,6 +96,7 @@ namespace PictureSpider.Pawchive
             return Task.CompletedTask;
         }
         private static bool IsMegaFolderLink(string url) => url.StartsWith("https://mega.nz/folder/", StringComparison.Ordinal);
+        private static bool IsGoogleDriveLink(string url) => url.StartsWith("https://drive.google.com/", StringComparison.Ordinal);
         private static bool IsIframelyLink(string url) => url.StartsWith("https://iframely.net/", StringComparison.Ordinal);
         private static IEnumerable<string> GetPostLinks(string content)
         {
@@ -135,7 +136,8 @@ namespace PictureSpider.Pawchive
         private async Task<bool> ParseGroupContent(WorkGroup workGroup)
         {
             var mode = workGroup.user.dowloadExternalWorks;
-            bool googleDriveImageZip = mode == User.DownloadExternalWorkType.GoogleDriveImageZip;
+            bool googleDriveZip = mode is User.DownloadExternalWorkType.GoogleDriveImageZip
+                or User.DownloadExternalWorkType.GoogleDriveMediaZip;
             bool megaImages = mode == User.DownloadExternalWorkType.MegaImages;
             bool hasMegaImageSource = false;
             // 补录另一下载源时保留旧编号，避免同名文件覆盖已有外链文件。
@@ -171,19 +173,19 @@ namespace PictureSpider.Pawchive
                                 ? meganode.Name.IsImage() : Path.GetExtension(meganode.Name).IsVideo()))
                                 files.Add((meganode.Id, meganode.Name, GetMegaLink(meganode, rootUri).AbsoluteUri, meganode.Size));
                     }
-                    else if ((googleDriveImageZip || mode == User.DownloadExternalWorkType.ExternalVideos) && url.StartsWith("https://drive.google.com/"))
+                    else if ((googleDriveZip || mode == User.DownloadExternalWorkType.ExternalVideos) && IsGoogleDriveLink(url))
                     {
                         type = ExternalWork.ExternalWorkType.GoogleDrive;
                         foreach (var file in await googleDriveDownloader.GetFilesAsync(url))
                         {
-                            if (googleDriveImageZip)
+                            if (googleDriveZip)
                             {
                                 if (!String.Equals(Path.GetExtension(file.name), ".zip", StringComparison.OrdinalIgnoreCase))
                                     continue;
-                                var check = await googleDriveDownloader.CheckImageZipAsync(file.url);
+                                var check = await googleDriveDownloader.CheckZipAsync(file.url, PostDownloadPolicy.GetGoogleDriveZipFilter(mode));
                                 if (!check.success)
                                     return false;
-                                if (check.imagesOnly)
+                                if (check.accepted)
                                     files.Add(file);
                             }
                             else if (Path.GetExtension(file.name).ToLowerInvariant().IsVideo())
@@ -713,7 +715,8 @@ namespace PictureSpider.Pawchive
                 if (illustGroup.user.dowloadExternalWorks == User.DownloadExternalWorkType.KeyZipMega)
                     await ParseKeyZipMega(illustGroup, attachments);
                 if (illustGroup.user.dowloadExternalWorks is User.DownloadExternalWorkType.ExternalVideos
-                    or User.DownloadExternalWorkType.GoogleDriveImageZip or User.DownloadExternalWorkType.MegaImages)
+                    or User.DownloadExternalWorkType.GoogleDriveImageZip or User.DownloadExternalWorkType.GoogleDriveMediaZip
+                    or User.DownloadExternalWorkType.MegaImages)
                     parsedExternalWorks = await ParseGroupContent(illustGroup);
             }
             catch (Exception e)
@@ -856,8 +859,10 @@ namespace PictureSpider.Pawchive
             var group = attachment?.GetGroup ?? external.workGroup;
             var parent = group.ParentGroup;
             bool googleDriveImageZip = external != null && group.user.dowloadExternalWorks == User.DownloadExternalWorkType.GoogleDriveImageZip;
+            bool mediaZip = external?.type == ExternalWork.ExternalWorkType.GoogleDrive
+                && group.user.dowloadExternalWorks == User.DownloadExternalWorkType.GoogleDriveMediaZip;
             bool megaImageZip = external?.type == ExternalWork.ExternalWorkType.Mega && group.user.dowloadExternalWorks == User.DownloadExternalWorkType.MegaImages;
-            bool createImageGroup = attachment != null || googleDriveImageZip || megaImageZip
+            bool createImageGroup = attachment != null || googleDriveImageZip || mediaZip || megaImageZip
                 || group.user.dowloadExternalWorks == User.DownloadExternalWorkType.KeyZipMega;
             var destinationDirectory = Path.Combine(Path.GetDirectoryName(archivePath),
                 Path.GetFileNameWithoutExtension(archivePath) + "_images");
@@ -873,13 +878,23 @@ namespace PictureSpider.Pawchive
                 imageKeyPrefix = attachment != null ? $"Attachment/{archiveId}" : $"{external.type}/{external.id}";
             }
             var (success, files) = await ArchiveExtractor.ExtractFiles(archivePath, destinationDirectory,
-                Util.imageExtensions, flatFileName: archiveId, requireImagesOnly: attachment != null || googleDriveImageZip || megaImageZip);
+                mediaZip ? Util.imageExtensions.Concat(Util.videoExtensions) : Util.imageExtensions,
+                flatFileName: archiveId, requireImagesOnly: attachment != null || googleDriveImageZip || megaImageZip);
             if (!success)
                 return false;
+            int videoCount = 0;
             if (createImageGroup)
             {
                 try
                 {
+                    if (mediaZip)
+                        foreach (var file in files.Where(x => Path.GetExtension(x.path).IsVideo()))
+                        {
+                            var target = Path.Combine(download_dir_tmp, external.TmpVideoSubPath + Path.GetFileName(file.path));
+                            Directory.CreateDirectory(Path.GetDirectoryName(target));
+                            File.Move(file.path, target, true);
+                            videoCount++;
+                        }
                     File.Delete(archivePath);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -889,6 +904,7 @@ namespace PictureSpider.Pawchive
                 }
                 // 先按全包分配页号，与平铺文件名及图片唯一键保持一致。
                 var directories = files.Select((file, i) => (file, index: i + 1))
+                    .Where(x => !mediaZip || x.file.path.IsImage())
                     .GroupBy(x => x.file.directory, StringComparer.OrdinalIgnoreCase);
                 foreach (var directory in directories)
                 {
@@ -916,7 +932,7 @@ namespace PictureSpider.Pawchive
                 }
                 // 调用方将图片组、图片和压缩包下载完成标记在同一次SaveChanges中提交。
             }
-            Log($"Extract archive: {group.service}/{parent.id} {files.Count} images");
+            Log($"Extract archive: {group.service}/{parent.id} {files.Count - videoCount} images");
             return true;
         }
         public override bool ListenerUtil_IsValidUrl(string url)
@@ -1396,7 +1412,8 @@ namespace PictureSpider.Pawchive
                     }
                     else if ((ext.IsVideo() || ext.IsZip()) && work is ExternalWork)
                     {
-                        if (group.user.dowloadExternalWorks == User.DownloadExternalWorkType.GoogleDriveImageZip)
+                        var mode = group.user.dowloadExternalWorks;
+                        if (mode is User.DownloadExternalWorkType.GoogleDriveImageZip or User.DownloadExternalWorkType.GoogleDriveMediaZip)
                         {
                             if (((ExternalWork)work).type != ExternalWork.ExternalWorkType.GoogleDrive || ext != ".zip")
                             {
@@ -1404,7 +1421,7 @@ namespace PictureSpider.Pawchive
                                 continue;
                             }
                             if (!File.Exists(path))
-                                await googleDriveDownloader.Add(work.DownloadURL, dir, filename, true);
+                                await googleDriveDownloader.Add(work.DownloadURL, dir, filename, PostDownloadPolicy.GetGoogleDriveZipFilter(mode));
                         }
                         else if (!File.Exists(path))
                             if (await downloader.Add(work, download_dir_tmp) == DownloadAddResult.TryLater)

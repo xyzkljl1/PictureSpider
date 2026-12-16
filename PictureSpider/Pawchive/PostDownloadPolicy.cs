@@ -167,9 +167,20 @@ namespace PictureSpider.Pawchive
             return (true, IsImageOnlyArchive(check.entries));
         }
 
+        internal static Func<List<RemoteArchiveEntry>, bool> GetGoogleDriveZipFilter(User.DownloadExternalWorkType mode) => mode switch
+        {
+            User.DownloadExternalWorkType.GoogleDriveImageZip => IsImageOnlyArchive,
+            User.DownloadExternalWorkType.GoogleDriveMediaZip => IsMediaArchive,
+            _ => null
+        };
+
         internal static bool IsImageOnlyArchive(List<RemoteArchiveEntry> entries) =>
             entries.Any(x => !x.IsDirectory && x.FullName.IsImage()) && entries.All(x => !x.IsEncrypted
                 && (x.IsDirectory || x.FullName.IsImage()
                     || string.Equals(Path.GetExtension(x.FullName), ".txt", StringComparison.OrdinalIgnoreCase)));
+
+        internal static bool IsMediaArchive(List<RemoteArchiveEntry> entries) =>
+            !entries.Any(x => x.IsEncrypted) && entries.Any(x => !x.IsDirectory
+                && (x.FullName.IsImage() || Path.GetExtension(x.FullName ?? "").IsVideo()));
     }
 }
