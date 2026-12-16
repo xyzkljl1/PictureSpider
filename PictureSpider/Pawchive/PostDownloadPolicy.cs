@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -21,44 +22,62 @@ namespace PictureSpider.Pawchive
     // 只返回判定结果，不读取数据库、不修改作品状态或下载队列。
     public static class PostDownloadPolicy
     {
-        public static readonly (string[] Keywords, int? PlanPriority, int? DownloadPriority)[] TitlePriorityRules =
+        private const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        // 仅提取两端连续的括号说明，正文中间的括号不参与识别。
+        private const string content = @"[^【】\[\]［］()（）〔〕「」]*";
+        private const string annotation = @"(?<annotation>【" + content + @"】|\[" + content + @"\]|［" + content
+            + @"］|\(" + content + @"\)|（" + content + @"）|〔" + content + @"〕|「" + content + @"」)";
+        private static readonly Regex edges = new(@"\A\s*(?:" + annotation + @"\s*)+|\s*(?:" + annotation + @"\s*)+\z");
+
+        // 共用同一正则的规则合并计分，不同正则按顺序尝试，取第一个有效结果。
+        public static readonly (Regex Pattern, string[] Keywords, Func<Match, int?> PlanPriority, int? DownloadPriority,
+            Func<string, DateTime?, string> GetPrefix)[] TitlePriorityRules =
         {
-            (new[] { @"(?<![\d.,])1000円", "プラン" }, 30, null),
-            (new[] { @"(?<![\d.,])500円", "プラン" }, 20, null),
-            (new[] { "全体公開" }, 10, null),
-            (new[] { "一括ダウンロード" }, null, 1),
-            (new[] { "個別ダウンロード" }, null, 0)
+            (edges, new[] { @"(?<![\d.,])1000円", "プラン" }, _ => 30, null, null),
+            (edges, new[] { @"(?<![\d.,])500円", "プラン" }, _ => 20, null, null),
+            (edges, new[] { "全体公開" }, _ => 10, null, null),
+            (edges, new[] { "一括ダウンロード" }, null, 1, null),
+            (edges, new[] { "個別ダウンロード" }, null, 0, null),
+            (new Regex(@"-\s*(?:(?<amount>[0-9]+)\s*\$\s*Tier|Tier\s*(?<amount>[0-9]+)\s*\$)\s*\z", options),
+                Array.Empty<string>(), match => int.TryParse(match.Groups["amount"].Value, out var amount) ? amount : null, null,
+                (title, published) => DateTimeFormatInfo.InvariantInfo.MonthNames.Any(month => month.Length > 0
+                    && title.Equals($"{month}'s Rewards Links", StringComparison.OrdinalIgnoreCase))
+                    ? published?.Year.ToString() : "")
         };
 
         // 旧帖仅作为比较依据，只返回待判断帖子的结果。
-        public static List<PostVersionSelection> SelectPosts(IEnumerable<(string Id, string Title)> posts,
+        public static List<PostVersionSelection> SelectPosts(IEnumerable<(string Id, string Title, DateTime? PublishedAt)> posts,
             PostVersionRule versionRule, IReadOnlySet<string> pendingIds)
         {
-            var rules = versionRule == PostVersionRule.TitlePriority ? TitlePriorityRules
-                : Array.Empty<(string[] Keywords, int? PlanPriority, int? DownloadPriority)>();
-            // 仅提取两端连续的括号说明，正文中间的括号不参与识别。
-            const string content = @"[^【】\[\]［］()（）〔〕「」]*";
-            var annotation = @"(?<annotation>【" + content + @"】|\[" + content + @"\]|［" + content
-                + @"］|\(" + content + @"\)|（" + content + @"）|〔" + content + @"〕|「" + content + @"」)";
-            var edges = new Regex(@"\A\s*(?:" + annotation + @"\s*)+|\s*(?:" + annotation + @"\s*)+\z");
-            const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-            var result = new List<PostVersionSelection>();
+            var rules = TitlePriorityRules.GroupBy(x => (x.Pattern, x.GetPrefix)).ToArray();
+            var result = new List<(string Id, (Regex Rule, string Prefix, string BodyTitle) Key, int? Priority)>();
             foreach (var post in posts)
             {
-                var bodyTitle = post.Title;
-                int? priority = null;
-                if (!String.IsNullOrEmpty(post.Title))
+                (Regex Rule, string Prefix, string BodyTitle) key = (null, "", post.Title);
+                if (versionRule != PostVersionRule.TitlePriority || String.IsNullOrEmpty(post.Title))
                 {
+                    result.Add((post.Id, key, null));
+                    continue;
+                }
+                int? priority = null;
+                foreach (var group in rules)
+                {
+                    var markers = group.Key.Pattern.Matches(post.Title);
+                    if (markers.Count == 0)
+                        continue;
                     var plans = new HashSet<int>();
                     var downloads = new HashSet<int>();
                     var recognized = new List<Capture>();
                     var ambiguous = false;
-                    foreach (Match edge in edges.Matches(post.Title))
-                        foreach (Capture part in edge.Groups["annotation"].Captures)
+                    foreach (Match match in markers)
+                    {
+                        // 有括号时逐段检查内容，否则正则已匹配完整的版本标记。
+                        var parts = match.Groups["annotation"];
+                        foreach (Capture part in (parts.Success ? parts : match.Groups[0]).Captures)
                         {
-                            var text = Regex.Replace(part.Value.Substring(1, part.Length - 2)
-                                .Normalize(NormalizationForm.FormKC), @"\s+", "");
-                            var matches = rules.Where(x => x.Keywords.All(keyword => Regex.IsMatch(text, keyword, options))).ToList();
+                            var text = parts.Success ? Regex.Replace(part.Value.Substring(1, part.Length - 2)
+                                .Normalize(NormalizationForm.FormKC), @"\s+", "") : "";
+                            var matches = group.Where(x => x.Keywords.All(keyword => Regex.IsMatch(text, keyword, options))).ToList();
                             var remaining = text;
                             foreach (var rule in matches)
                                 foreach (var keyword in rule.Keywords)
@@ -74,40 +93,40 @@ namespace PictureSpider.Pawchive
                             }
                             foreach (var rule in matches)
                             {
-                                if (rule.PlanPriority.HasValue)
-                                    plans.Add(rule.PlanPriority.Value);
+                                if (rule.PlanPriority?.Invoke(match) is int plan)
+                                    plans.Add(plan);
                                 if (rule.DownloadPriority.HasValue)
                                     downloads.Add(rule.DownloadPriority.Value);
                             }
                             recognized.Add(part);
                         }
-                    if (!ambiguous && plans.Count == 1 && downloads.Count <= 1)
-                    {
-                        var body = post.Title;
-                        foreach (var part in recognized.OrderByDescending(x => x.Index))
-                            body = body.Remove(part.Index, part.Length);
-                        body = body.Trim();
-                        if (body.Length > 0)
-                        {
-                            bodyTitle = body;
-                            priority = plans.Single() + downloads.SingleOrDefault();
-                        }
                     }
+                    if (ambiguous || plans.Count != 1 || downloads.Count > 1)
+                        continue;
+                    var body = post.Title;
+                    foreach (var part in recognized.OrderByDescending(x => x.Index))
+                        body = body.Remove(part.Index, part.Length);
+                    body = body.Trim();
+                    var getPrefix = group.Key.GetPrefix;
+                    var prefix = getPrefix == null ? "" : getPrefix(body, post.PublishedAt);
+                    if (body.Length == 0 || prefix == null)
+                        continue;
+                    key = (group.Key.Pattern, prefix, body);
+                    priority = plans.Single() + downloads.SingleOrDefault();
+                    break;
                 }
-                result.Add(new PostVersionSelection(post.Id, bodyTitle, priority, true));
+                // 前缀与正文分开比较，避免与原本就带年份的标题冲突。
+                result.Add((post.Id, key, priority));
             }
 
             var highestPriorities = result.Where(x => x.Priority.HasValue)
-                .GroupBy(x => x.BodyTitle, StringComparer.Ordinal)
-                .ToDictionary(x => x.Key, x => x.Max(p => p.Priority.Value), StringComparer.Ordinal);
-            result.RemoveAll(x => !pendingIds.Contains(x.Id));
-            for (int i = 0; i < result.Count; i++)
-                if (result[i].Priority.HasValue)
-                    result[i] = result[i] with
-                    {
-                        PassesVersionFilter = result[i].Priority.Value == highestPriorities[result[i].BodyTitle]
-                    };
-            return result;
+                .GroupBy(x => x.Key)
+                .ToDictionary(x => x.Key, x => x.Max(p => p.Priority.Value));
+            return result.Where(x => pendingIds.Contains(x.Id))
+                .Select(x => new PostVersionSelection(x.Id,
+                    x.Key.Prefix.Length == 0 ? x.Key.BodyTitle : $"{x.Key.Prefix} {x.Key.BodyTitle}", x.Priority,
+                    !x.Priority.HasValue || x.Priority.Value == highestPriorities[x.Key]))
+                .ToList();
         }
 
         public static HashSet<Work> GetSkippedLanguageArchives(IEnumerable<Work> works)

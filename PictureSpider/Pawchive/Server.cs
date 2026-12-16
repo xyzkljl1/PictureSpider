@@ -1203,8 +1203,8 @@ namespace PictureSpider.Pawchive
                 {
                     var posts = await database.WorkGroups.Where(x => x.parentId == null
                         && x.user.id == user.id && x.user.service == user.service)
-                        .Select(x => new { x.id, x.title }).ToListAsync();
-                    foreach (var post in PostDownloadPolicy.SelectPosts(posts.Select(x => (x.id, x.title)),
+                        .Select(x => new { x.id, x.title, x.PublishedAt }).ToListAsync();
+                    foreach (var post in PostDownloadPolicy.SelectPosts(posts.Select(x => (x.id, x.title, x.PublishedAt)),
                         user.postVersionRule, pendingGroups.Select(x => x.Key).ToHashSet()))
                         foreach (var group in pendingGroups[post.Id])
                         {
