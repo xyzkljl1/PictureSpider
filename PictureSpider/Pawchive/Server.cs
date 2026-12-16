@@ -878,8 +878,9 @@ namespace PictureSpider.Pawchive
                 imageKeyPrefix = attachment != null ? $"Attachment/{archiveId}" : $"{external.type}/{external.id}";
             }
             var (success, files) = await ArchiveExtractor.ExtractFiles(archivePath, destinationDirectory,
-                mediaZip ? Util.imageExtensions.Concat(Util.videoExtensions) : Util.imageExtensions,
-                flatFileName: archiveId, requireImagesOnly: attachment != null || googleDriveImageZip || megaImageZip);
+                mediaZip ? PostDownloadPolicy.IsMediaFile : PostDownloadPolicy.IsImageFile,
+                flatFileName: archiveId, requireImagesOnly: attachment != null || googleDriveImageZip || megaImageZip,
+                excludeFile: mediaZip ? path => path.Split('/', '\\').SkipLast(1).Contains("progress", StringComparer.OrdinalIgnoreCase) : null);
             if (!success)
                 return false;
             int videoCount = 0;

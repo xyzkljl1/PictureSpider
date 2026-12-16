@@ -30,25 +30,23 @@ namespace PictureSpider
 
         // flatFileName非空时，按原路径排序，以“页号_文件名.扩展名”平铺到目标目录。
         public static async Task<(bool success, List<(string path, string directory)> files)> ExtractFiles(string archivePath, string destinationDirectory,
-            IEnumerable<string> allowedExtensions, CancellationToken cancellationToken = default, string flatFileName = null,
-            bool requireImagesOnly = false)
+            Func<string, bool> fileFilter, CancellationToken cancellationToken = default, string flatFileName = null,
+            bool requireImagesOnly = false, Func<string, bool> excludeFile = null)
         {
             string stagingRoot = null;
             try
             {
-                ArgumentNullException.ThrowIfNull(allowedExtensions);
-                var extensions = new HashSet<string>(allowedExtensions, StringComparer.OrdinalIgnoreCase);
-                if (extensions.Count == 0)
-                    throw new ArgumentException("At least one allowed extension is required.", nameof(allowedExtensions));
-                bool IsAllowedFile(string path) => extensions.Contains(Path.GetExtension(path));
+                ArgumentNullException.ThrowIfNull(fileFilter);
 
                 if (flatFileName != null && (String.IsNullOrWhiteSpace(flatFileName)
                     || flatFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
                     throw new ArgumentException("Invalid flat file name.", nameof(flatFileName));
                 if (flatFileName == null && File.Exists(Path.Combine(destinationDirectory, CompleteMarker)))
                     return (true, Directory.GetFiles(destinationDirectory, "*",
-                        new EnumerationOptions { RecurseSubdirectories = true }).Where(IsAllowedFile)
-                        .Select(file => (file, Path.GetDirectoryName(Path.GetRelativePath(destinationDirectory, file)))).ToList());
+                        new EnumerationOptions { RecurseSubdirectories = true })
+                        .Select(file => (file, relative: Path.GetRelativePath(destinationDirectory, file)))
+                        .Where(x => fileFilter(x.relative) && excludeFile?.Invoke(x.relative) != true)
+                        .Select(x => (x.file, Path.GetDirectoryName(x.relative))).ToList());
                 if (!File.Exists(archivePath))
                     throw new FileNotFoundException("Archive file does not exist.", archivePath);
                 if (flatFileName == null && Directory.Exists(destinationDirectory))
@@ -62,6 +60,7 @@ namespace PictureSpider
                 stagingRoot = destinationRoot + ".extracting-" + Guid.NewGuid().ToString("N");
                 Directory.CreateDirectory(stagingRoot);
                 var extractedFiles = new List<string>();
+                bool hasExcludedFiles = false;
                 var destinationPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 long declaredTotal = 0, actualTotal = 0;
                 var options = new ReaderOptions { ArchiveEncoding = new ArchiveEncoding { Default = LegacyArchiveEncoding } };
@@ -78,7 +77,7 @@ namespace PictureSpider
                     if (entry.IsDirectory)
                         continue;
                     bool skipEntry = requireImagesOnly && string.Equals(Path.GetExtension(entry.Key), ".txt", StringComparison.OrdinalIgnoreCase);
-                    if (!IsAllowedFile(entry.Key) && !skipEntry)
+                    if (!fileFilter(entry.Key) && !skipEntry)
                     {
                         if (requireImagesOnly)
                             throw new InvalidDataException("Image archive contains a non-image file.");
@@ -96,6 +95,11 @@ namespace PictureSpider
                         throw new InvalidDataException("Archive contains duplicate destination paths.");
                     if (skipEntry)
                         continue;
+                    if (excludeFile?.Invoke(entry.Key) == true)
+                    {
+                        hasExcludedFiles = true;
+                        continue;
+                    }
                     Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
                     long written = 0;
                     using (var input = reader.OpenEntryStream())
@@ -118,7 +122,7 @@ namespace PictureSpider
                         throw new InvalidDataException("Archive entry length does not match the directory entry.");
                     extractedFiles.Add(destinationPath);
                 }
-                if (extractedFiles.Count == 0)
+                if (extractedFiles.Count == 0 && !hasExcludedFiles)
                     throw new InvalidDataException("Archive does not contain supported files.");
                 if (flatFileName != null)
                 {

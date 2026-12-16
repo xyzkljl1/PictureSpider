@@ -174,13 +174,19 @@ namespace PictureSpider.Pawchive
             _ => null
         };
 
+        internal static bool IsImageFile(string path) =>
+            Util.imageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsMediaFile(string path) =>
+            IsImageFile(path) || Util.videoExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+        // 预检保留原有的区域性小写转换，解压直接按原路径匹配。
         internal static bool IsImageOnlyArchive(List<RemoteArchiveEntry> entries) =>
-            entries.Any(x => !x.IsDirectory && x.FullName.IsImage()) && entries.All(x => !x.IsEncrypted
-                && (x.IsDirectory || x.FullName.IsImage()
+            entries.Any(x => !x.IsDirectory && IsImageFile(x.FullName?.ToLower())) && entries.All(x => !x.IsEncrypted
+                && (x.IsDirectory || IsImageFile(x.FullName?.ToLower())
                     || string.Equals(Path.GetExtension(x.FullName), ".txt", StringComparison.OrdinalIgnoreCase)));
 
         internal static bool IsMediaArchive(List<RemoteArchiveEntry> entries) =>
-            !entries.Any(x => x.IsEncrypted) && entries.Any(x => !x.IsDirectory
-                && (x.FullName.IsImage() || Path.GetExtension(x.FullName ?? "").IsVideo()));
+            !entries.Any(x => x.IsEncrypted) && entries.Any(x => !x.IsDirectory && IsMediaFile(x.FullName?.ToLower()));
     }
 }
