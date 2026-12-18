@@ -1193,28 +1193,27 @@ namespace PictureSpider.Pawchive
             return result;
         }
 
-        private (string id, string service) lastGroup = (string.Empty, string.Empty);
-        //获取作品列表
-        private async Task FetchUserAndIllustGroups(bool dailyTask)
+        private async Task<(string id, string service)> FetchWorkGroups((string id, string service) lastGroup)
         {
-            if (!dailyTask)
+            // 从上批末尾继续，避免失败的帖子占满下一批。
+            foreach (var illustGroup in (from illustGroup in database.WorkGroups
+                                         where illustGroup.fetched == false && illustGroup.parentId == null
+                                            && illustGroup.user.followStatus != UserFollowQueueStatus.None
+                                         orderby string.Compare(illustGroup.id, lastGroup.id) < 0
+                                            || (illustGroup.id == lastGroup.id && string.Compare(illustGroup.user.service, lastGroup.service) <= 0),
+                                            illustGroup.id, illustGroup.user.service
+                                         select illustGroup).Take(30).ToList())
             {
-                // 从上批末尾继续，避免失败的帖子占满下一批。
-                foreach (var illustGroup in (from illustGroup in database.WorkGroups
-                                             where illustGroup.fetched == false && illustGroup.parentId == null
-                                                && illustGroup.user.followStatus != UserFollowQueueStatus.None
-                                             orderby string.Compare(illustGroup.id, lastGroup.id) < 0
-                                                || (illustGroup.id == lastGroup.id && string.Compare(illustGroup.user.service, lastGroup.service) <= 0),
-                                                illustGroup.id, illustGroup.user.service
-                                             select illustGroup).Take(30).ToList())
-                {
-                    lastGroup = (illustGroup.id, illustGroup.user.service);
-                    await FetchWorkGroup(illustGroup);
-                }
-                Log("Fetch Groups Done");
-                return;
+                lastGroup = (illustGroup.id, illustGroup.user.service);
+                await FetchWorkGroup(illustGroup);
             }
+            Log("Fetch Groups Done");
+            return lastGroup;
+        }
 
+        //获取作品列表
+        private async Task FetchUsers()
+        {
             //注意linq语句产生的Iqueryable不是立即返回，而是一直占用连接,此期间无法进行其它查询
             //加上ToList令查询完成后再执行循环
             //获取follow/queue作者的作品
@@ -1282,6 +1281,7 @@ namespace PictureSpider.Pawchive
             //由于hitomi不提供浏览收藏等数据，通过tag或搜索获得的作品良莠不齐，因此只做关注作者相关功能，不做随机浏览队列
             int last_daily_task = DateTime.Now.Day;
             var nextGroupFetch = DateTime.Now.AddHours(2);
+            var lastGroup = (id: string.Empty, service: string.Empty);
             await ApplyPendingUiOperations();
             if (enableScheduleTasks)
                 SyncLocalFile(weeklyTask: false);
@@ -1293,7 +1293,7 @@ namespace PictureSpider.Pawchive
                     if (DateTime.Now.Day != last_daily_task)//每日一次
                     {
                         last_daily_task = DateTime.Now.Day;
-                        await FetchUserAndIllustGroups(dailyTask: true);
+                        await FetchUsers();
                         await ApplyPendingUiOperations();
                         bool weeklyTask = DateTime.Now.DayOfWeek == DayOfWeek.Monday;
                         if (weeklyTask)
@@ -1306,7 +1306,7 @@ namespace PictureSpider.Pawchive
                     if (DateTime.Now >= nextGroupFetch)
                     {
                         nextGroupFetch = DateTime.Now.AddHours(2);
-                        await FetchUserAndIllustGroups(dailyTask: false);
+                        lastGroup = await FetchWorkGroups(lastGroup);
                     }
                     //同时下载太多503
                     await ProcessIllustDownloadQueue(downloadQueue, 40);
