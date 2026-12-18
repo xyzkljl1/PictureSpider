@@ -101,7 +101,7 @@ namespace PictureSpider
                 }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"捕获到未处理异常：{ex.GetType()}\r\n异常信息：{ex.Message}\r\n异常堆栈：{ex.StackTrace}");
+                    Console.Error.WriteLine($"捕获到未处理异常：{ex}");
                 }
                 finally
                 {
