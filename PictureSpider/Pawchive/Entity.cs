@@ -234,10 +234,9 @@ namespace PictureSpider.Pawchive
 
         public IEnumerable<PawchiveBaseWork> GetImagePages()
         {
-            var images = works.Where(x => x.Ext.IsImageExt());
             if (HasMegaImageSource)
-                images = images.Where(x => x.urlPath == cover?.urlPath);
-            return images.Cast<PawchiveBaseWork>().Concat(externalWorks.Where(x => x.IsMegaImage));
+                return externalWorks.Where(x => x.IsMegaImage);
+            return works.Where(x => x.Ext.IsImageExt());
         }
 
         public IEnumerable<PawchiveBaseWork> GetShouldDownloadWorks()
