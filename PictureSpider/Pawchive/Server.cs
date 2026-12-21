@@ -470,7 +470,7 @@ namespace PictureSpider.Pawchive
                         if (group is null)
                             return;
                         var value = operation.Value != 0;
-                        if (value && group.downloadStatus != DownloadStatus.Downloaded)
+                        if (value && group.downloadStatus is not (DownloadStatus.Pending or DownloadStatus.Downloaded))
                             group.downloadStatus = DownloadStatus.Downloading;
                         group.fav = value;
                         return;
@@ -605,7 +605,7 @@ namespace PictureSpider.Pawchive
             }
         }
         //获取illustGroup的content以获取外链
-        private async Task FetchWorkGroup(WorkGroup illustGroup)
+        private async Task FetchWorkGroupDetail(WorkGroup illustGroup)
         {
             var (content, postNotFound) = await HttpGet($"{baseAPIUrl}/{illustGroup.service}/user/{illustGroup.user.id}/post/{illustGroup.id}", true);
             if (postNotFound)
@@ -1193,7 +1193,7 @@ namespace PictureSpider.Pawchive
             return result;
         }
 
-        private async Task<(string id, string service)> FetchWorkGroups((string id, string service) lastGroup)
+        private async Task<(string id, string service)> FetchWorkGroupDetails((string id, string service) lastGroup)
         {
             // 从上批末尾继续，避免失败的帖子占满下一批。
             foreach (var illustGroup in (from illustGroup in database.WorkGroups
@@ -1205,14 +1205,14 @@ namespace PictureSpider.Pawchive
                                          select illustGroup).Take(30).ToList())
             {
                 lastGroup = (illustGroup.id, illustGroup.user.service);
-                await FetchWorkGroup(illustGroup);
+                await FetchWorkGroupDetail(illustGroup);
             }
             Log("Fetch Groups Done");
             return lastGroup;
         }
 
         //获取作品列表
-        private async Task FetchUsers()
+        private async Task FetchWorkGroupListByUsers()
         {
             //注意linq语句产生的Iqueryable不是立即返回，而是一直占用连接,此期间无法进行其它查询
             //加上ToList令查询完成后再执行循环
@@ -1249,9 +1249,16 @@ namespace PictureSpider.Pawchive
                             }
                             else
                             {
-                                if (user.downloadAttachmentArchiveImages && user.postVersionRule == PostVersionRule.ArchiveLanguageSuffix)
-                                    foreach (var work in PostDownloadPolicy.GetSkippedLanguageArchives(group.works))
-                                        work.excluded = true;
+                                if (user.downloadAttachmentArchiveImages)
+                                {
+                                    if (user.postVersionRule == PostVersionRule.ArchiveLanguageSuffix)
+                                        foreach (var work in PostDownloadPolicy.GetSkippedLanguageArchives(group.works))
+                                            work.excluded = true;
+                                    var archives = group.works.Where(x => !x.excluded && !x.DettachDownloaded && x.Ext.IsZip()
+                                        && !File.Exists(Path.Combine(download_dir_tmp, x.DownloadSubPath))).ToList();
+                                    if (archives.Count > 0 && !await CheckAttachmentArchives(group, archives))
+                                        continue; // 保留 Pending，下次再检查。
+                                }
                                 group.downloadStatus = group.GetShouldDownloadWorks().Any()
                                     ? DownloadStatus.Downloading : DownloadStatus.Skip;
                             }
@@ -1293,7 +1300,7 @@ namespace PictureSpider.Pawchive
                     if (DateTime.Now.Day != last_daily_task)//每日一次
                     {
                         last_daily_task = DateTime.Now.Day;
-                        await FetchUsers();
+                        await FetchWorkGroupListByUsers();
                         await ApplyPendingUiOperations();
                         bool weeklyTask = DateTime.Now.DayOfWeek == DayOfWeek.Monday;
                         if (weeklyTask)
@@ -1306,7 +1313,7 @@ namespace PictureSpider.Pawchive
                     if (DateTime.Now >= nextGroupFetch)
                     {
                         nextGroupFetch = DateTime.Now.AddHours(2);
-                        lastGroup = await FetchWorkGroups(lastGroup);
+                        lastGroup = await FetchWorkGroupDetails(lastGroup);
                     }
                     //同时下载太多503
                     await ProcessIllustDownloadQueue(downloadQueue, 40);
@@ -1395,6 +1402,49 @@ namespace PictureSpider.Pawchive
             }
         }
 
+        private async Task<bool> CheckAttachmentArchives(WorkGroup group, List<Work> archives)
+        {
+            var postUrl = $"{baseUrl}/{group.service}/user/{group.user.id}/post/{group.parentId ?? group.id}";
+            HashSet<string> missing;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, postUrl);
+                request.Headers.Accept.ParseAdd(System.Net.Mime.MediaTypeNames.Text.Html);
+                using var response = await httpClient.SendAsync(request);
+                response.EnsureSuccessStatusCode();
+                var doc = new HtmlDocument();
+                doc.LoadHtml(await response.Content.ReadAsStringAsync());
+                // 正常链接用 download 属性，缺失附件用显示名。同名时无法确定缺的是哪一个。
+                const string missingClass = "post__attachment-link--missing";
+                missing = doc.DocumentNode.Descendants()
+                    .Where(x => x.HasClass("post__attachment-link") || x.HasClass(missingClass))
+                    .GroupBy(x => HtmlEntity.DeEntitize(x.GetAttributeValue("download", x.InnerText).Trim()))
+                    .Where(g => g.Count() == 1 && g.First().HasClass(missingClass))
+                    .Select(g => g.Key).ToHashSet();
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                Log($"Can't check missing attachments {postUrl}: {e.Message}");
+                return false;
+            }
+
+            bool success = true;
+            foreach (var archive in archives)
+            {
+                if (missing.Contains(archive.name) && group.works.Count(x => x.name == archive.name) == 1)
+                {
+                    archive.excluded = true;
+                    continue;
+                }
+                var check = await PostDownloadPolicy.CheckImageArchive(archive.name, archive.urlPath, httpArchiveEntriesReader.GetEntries);
+                if (!check.success)
+                    success = false;
+                else if (!check.isImageArchive)
+                    archive.excluded = true;
+            }
+            return success;
+        }
+
         private async Task ProcessIllustDownloadQueue(List<string> workList, int limit = -1)
         {
             try
@@ -1445,18 +1495,10 @@ namespace PictureSpider.Pawchive
                             if (await downloader.Add(work, download_dir_tmp) == DownloadAddResult.TryLater)
                                 continue;
                     }
-                    else if (ext.IsZip() && work is Work zip)
+                    else if (ext.IsZip() && work is Work)
                     {
                         if (!File.Exists(path))
                         {
-                            var check = await PostDownloadPolicy.CheckImageArchive(zip.name, zip.urlPath, httpArchiveEntriesReader.GetEntries);
-                            if (!check.success)
-                                continue;
-                            if (!check.isImageArchive)
-                            {
-                                ignore_illusts.Add(key);
-                                continue;
-                            }
                             await Task.Delay(TimeSpan.FromSeconds(2));
                             if (await downloader.Add(Downloader.DownloaderType.Aria2DownloadQueue, work.DownloadURL, dir, filename) == DownloadAddResult.TryLater)
                                 continue;
